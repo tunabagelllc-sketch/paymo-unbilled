@@ -79,6 +79,14 @@ const tab = (p, v) => $(p, `[data-view="${v}"]`);
   ok(/Unbilled now/.test(text(p)) && /\$7,735/.test(text(p)), 'reopening skips login; overview total $7,735');
   ok(/Not planned/.test(text(p)) && /Needs a look/.test(text(p)), 'not planned + needs a look');
   ok($$(p, '.brow').length >= 12, 'month bars drawn');
+  ok(/1 invoice line \(\$1,000\) couldn't be matched/.test(text(p)), 'home asks to match a billing line');
+  await click(p, '[data-go="unmatched"]'); await wait(120);
+  ok(/Unmatched billing/.test(text(p)) && $(p, '[data-linesave]').disabled, 'unmatched list, save off until a project is picked');
+  await change(p, $(p, '[data-line]'), '102');
+  ok(!$(p, '[data-linesave]').disabled, 'picking a project turns on Save');
+  await click(p, '[data-linesave]'); await wait(200);
+  ok(/Everything is matched/.test(text(p)) && /re-synced/.test(text(p)), 'line matched and re-synced');
+  await click(p, '#b-uback'); await wait(120);
 
   console.log('projects');
   await click(p, tab(p, 'projects')); await wait(100);

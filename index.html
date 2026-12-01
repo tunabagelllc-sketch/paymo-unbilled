@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#1f4e79">
-<meta name="pu-version" content="1.4">
+<meta name="pu-version" content="1.5">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Unbilled">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http:%2F%2Fwww.w3.org%2F2000%2Fsvg%22 viewBox=%220 0 24 24%22%3E%3Crect width=%2224%22 height=%2224%22 rx=%225%22 fill=%22%231f4e79%22%2F%3E%3Cpath d=%22M12.8 5v1.6c1.6.3 2.7 1.3 2.9 2.8h-2c-.1-.7-.8-1.2-1.9-1.2-1.2 0-1.8.5-1.8 1.1 0 .7.6 1 2.2 1.4 2.3.5 3.7 1.3 3.7 3.2 0 1.6-1.2 2.7-3.1 3V19h-1.6v-1.6c-1.9-.3-3.2-1.4-3.3-3.1h2c.1.8.9 1.4 2.1 1.4 1.3 0 2-.5 2-1.2s-.6-1.1-2.3-1.5c-2.1-.5-3.6-1.2-3.6-3.1 0-1.5 1.2-2.6 3-2.9V5z%22 fill=%22%23fff%22%2F%3E%3C%2Fsvg%3E">
@@ -181,7 +181,7 @@ window.addEventListener('unhandledrejection', function (ev) { window.onerror('Un
 {
 // If this page is ever hosted outside Google (e.g. GitHub Pages), put the web app /exec link here.
 const API = '';
-const PAGE_VERSION = '1.4';   // keep in step with VERSION in app.js
+const PAGE_VERSION = '1.5';   // keep in step with VERSION in app.js
 const KEY = 'pu_token';
 const S = { token: get(KEY), me: null, view: 'overview', data: {}, busy: false,
   login: { step: 'email', email: get('pu_email') || '', name: '' },
@@ -315,7 +315,7 @@ const ICONS = {
   forecast: 'M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V9h14zM7 11h5v5H7z',
   settings: 'M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7 7 0 0 0-1.7-1L15 3h-4l-.4 2.9a7 7 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7 7 0 0 0 1.7 1L11 21h4l.4-2.9a7 7 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 3.5-3.5 3.5 3.5 0 0 1-3.5 3.5z'
 };
-function navOn(v){ if (v === 'project') return S.from; return ADMIN_SUB.includes(S.view) ? 'settings' : S.view; }
+function navOn(v){ if (v === 'project' || v === 'unmatched') return S.from; return ADMIN_SUB.includes(S.view) ? 'settings' : S.view; }
 function shell(inner){
   const admin = S.me && S.me.role === 'admin';
   const on = navOn(S.view);
@@ -343,7 +343,7 @@ function render(){
   if (!S.me) { el.innerHTML = loginView(); bindLogin(); return; }
   const V = { overview: [overviewView, bindOverview], projects: [projectsView, bindProjects], clients: [clientsView, bindClients],
               forecast: [forecastView, bindForecast], project: [projectView, bindProject], settings: [settingsView, bindSettings],
-              users: [usersView, bindUsers], activity: [activityView, () => {}], version: [versionView, () => { const b = $('#b-vback'); if (b) b.onclick = () => go('overview'); }] }[S.view] || [overviewView, bindOverview];
+              users: [usersView, bindUsers], activity: [activityView, () => {}], unmatched: [unmatchedView, bindUnmatched], version: [versionView, () => { const b = $('#b-vback'); if (b) b.onclick = () => go('overview'); }] }[S.view] || [overviewView, bindOverview];
   el.innerHTML = shell(V[0]());
   $$('[data-view]').forEach(b => b.onclick = () => go(b.dataset.view));
   $('#b-out').onclick = () => run($('#b-out'), async () => { try { await call('logout'); } catch(e){} signedOut(); });
@@ -357,7 +357,7 @@ function render(){
 
 async function load(view){
   try {
-    if (['overview','projects','clients','forecast'].includes(view)) {
+    if (['overview','projects','clients','forecast','unmatched'].includes(view)) {
       S.data.dash = await call('dashboard');
       CUR = (S.data.dash.sync.stats && S.data.dash.sync.stats.currency) || 'USD';
     }
@@ -446,6 +446,7 @@ function overviewView(){
       <button class="tile" data-go="billed"><span>Billed this month</span><b>${money(thisM.billed)}</b><small>${thisM.target ? 'of ' + money(thisM.target) + ' target (' + Math.round(thisM.billed / thisM.target * 100) + '%)' : 'no target set'}</small></button>
       <button class="tile ${t.notPlanned > 0 ? 'amb' : ''}" data-go="noplan"><span>Not planned</span><b>${money(t.notPlanned)}</b><small>${t.noPlan} project${t.noPlan === 1 ? '' : 's'} with no plan</small></button>
     </div>
+    ${d.unmatched && d.unmatched.length ? `<div class="msg info">${d.unmatched.length} invoice line${d.unmatched.length === 1 ? '' : 's'} (${money(d.unmatched.reduce((a, x) => a + x.amount, 0))}) couldn't be matched to a project. <a href="#" data-go="unmatched">Match ${d.unmatched.length === 1 ? 'it' : 'them'}</a></div>` : ''}
     ${lastM && lastM.status === 'missed' ? `<div class="msg err">${mlabel(lastM.month)}: billed ${money(lastM.billed)} of a ${money(lastM.target)} target. Missed by ${money(lastM.target - lastM.billed)}. <a href="#" data-go="billed">See why</a></div>` : ''}
     ${lastM && lastM.status === 'hit' ? `<div class="msg ok">${mlabel(lastM.month)}: hit the target. Billed ${money(lastM.billed)} of ${money(lastM.target)}.</div>` : ''}
     <div class="card"><h2>When it gets billed</h2>
@@ -460,6 +461,7 @@ function bindOverview(){
     const g = b.dataset.go;
     if (g === 'forecast') return go('forecast');
     if (g === 'billed') return go('forecast');
+    if (g === 'unmatched') return go('unmatched', { from: 'overview' });
     S.f.show = g; S.f.client = ''; go('projects');
   });
 }
@@ -557,7 +559,7 @@ function billedCard(d){
         <span class="mnums">${money(m.billed)}<span class="mute"> of ${m.target ? money(m.target) : '—'}</span></span></summary>
       ${m.target ? `<div class="track" style="margin:4px 0 8px"><div class="fill ${m.status === 'missed' ? 'red' : m.status === 'hit' ? '' : ''}" style="width:${pct}%"></div></div>` : ''}
       ${m.target ? `<p class="small" style="margin:0 0 6px">${diff >= 0 ? `Over target by <b>${money(diff)}</b>.` : `${m.status === 'current' ? 'Still to bill' : 'Missed by'} <b>${money(-diff)}</b>.`}</p>` : ''}
-      ${m.clients.length ? `<div class="scroll"><table><thead><tr><th>Client</th><th class="n">Target</th><th class="n">Billed</th><th class="n">Diff</th></tr></thead><tbody>${m.clients.map(c => `<tr><td>${esc(c.name || 'Client ' + c.id)}${c.projects.length ? `<div class="small mute">${c.projects.map(p => esc(p.name) + ' ' + money(p.amount)).join(' · ')}</div>` : ''}</td><td class="n">${c.target ? money(c.target) : '–'}</td><td class="n">${c.billed ? money(c.billed) : '–'}</td><td class="n ${c.billed < c.target ? 'over' : ''}">${c.target ? money(c.billed - c.target) : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="small mute">No invoices or targets.</p>'}
+      ${m.clients.length ? `<div class="scroll"><table><thead><tr><th>Client</th><th class="n">Target</th><th class="n">Billed</th><th class="n">Diff</th></tr></thead><tbody>${m.clients.map(c => `<tr><td>${esc(c.name || 'Client ' + c.id)}${c.projects.length ? `<div class="small mute">${c.projects.map(p => esc(p.name) + ': ' + [p.target ? 'target ' + money(p.target) : '', p.billed ? 'billed ' + money(p.billed) : ''].filter(Boolean).join(', ')).join(' · ')}</div>` : ''}</td><td class="n">${c.target ? money(c.target) : '–'}</td><td class="n">${c.billed ? money(c.billed) : '–'}</td><td class="n ${c.billed < c.target ? 'over' : ''}">${c.target ? money(c.billed - c.target) : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="small mute">No invoices or targets.</p>'}
     </details>`;
   };
   return `<div class="card"><h2>Billed vs target</h2>
@@ -585,7 +587,9 @@ function projectView(){
   const back = `<button class="link back" id="b-back">‹ Back</button>`;
   const facts = [
     p.type === 'Hourly' ? ['Unbilled time', `${money(p.time, 1)}<div class="small mute">${hrs(p.hours)}${p.rate != null ? ' · project rate ' + money(p.rate, 1) : ''}</div>`] : null,
-    p.flat ? ['Flat rate', money(p.flat, 1)] : null,
+    p.type === 'Flat rate' && p.flatPrice != null ? ['Flat price', `${money(p.flatPrice, 1)}${p.billedSoFar ? `<div class="small mute">minus ${money(p.billedSoFar, 1)} billed so far</div>` : ''}`] : null,
+    p.flat && p.type !== 'Flat rate' ? ['Flat-rate tasks', money(p.flat, 1)] : null,
+    p.billedSoFar && p.type !== 'Flat rate' ? ['Billed so far', money(p.billedSoFar, 1)] : null,
     p.expenses ? ['Expenses', money(p.expenses, 1)] : null,
     p.oldest ? ['Unbilled since', dlong(p.oldest)] : null,
     p.newest ? ['Latest unbilled', dlong(p.newest)] : null
@@ -614,6 +618,9 @@ function projectView(){
       const missed = (p.missedItems || []).some(x => x.date === it.date);
       return `<li><span>${dlong(it.date)}${it.label ? ' · ' + esc(it.label) : ''}${missed ? ' <span class="badge b-red">missed</span>' : ''}</span><b>${money(it.amount, 1)}</b></li>`; }).join('')}</ul>
       ${p.notPlanned > 0 ? `<div class="msg warn">${money(p.notPlanned, 1)} of the unbilled isn't covered by this plan.</div>` : ''}</div>` : ''}
+    ${p.lines && p.lines.length ? `<div class="card"><h2>Billed so far</h2><p class="small mute" style="margin-top:0">Invoice lines in Paymo for this project, before tax. ${p.type === 'Flat rate' ? 'These are taken off the flat price (expenses aren\'t).' : ''}</p>
+      <div class="list">${p.lines.map(l => `<div class="item"><div class="grow"><b>${money(l.amount, 1)}</b> · ${esc(dshort(l.date))} · #${esc(l.number)}<div class="small">${esc(l.item)}</div><div class="small mute">Matched by: ${esc(l.by)}${l.expense ? ' · expense' : ''}</div></div>
+        <div class="ctrls"><select data-line="${esc(l.itemId)}" aria-label="Project for this line">${lineOptions(p.options, p.id)}</select><button data-linesave="${esc(l.itemId)}" disabled>Move</button></div></div>`).join('')}</div></div>` : ''}
     ${p.targets && p.targets.length ? `<div class="card"><h2>Monthly targets</h2><p class="small mute" style="margin-top:0">What the plan had for each month. Past months are kept as they were.</p><ul class="sched">${p.targets.map(x => `<li><span>${mlabel(x.month)}</span><b>${money(x.amount, 1)}</b></li>`).join('')}</ul></div>` : ''}
     ${p.timeRows.length ? `<div class="card"><h2>Unbilled time</h2>
       <details open><summary>By month</summary>${tbl(byMonth, 'Month', mlabel)}</details>
@@ -671,9 +678,38 @@ function readDraft(){
   const r = document.querySelector('input[name=amt]:checked'); if (r) D.all = r.value === 'all';
   $$('[data-ms]').forEach(e => { const x = D.milestones[Number(e.dataset.ms)]; if (x) x[e.dataset.k] = e.dataset.k === 'val' ? e.value.replace(/[$,%\s]/g, '') : e.value; });
 }
+function lineOptions(opts, cur){
+  return opts.map(o => `<option value="${esc(o.id)}" ${o.id === cur ? 'selected' : ''}>${esc(o.name)}</option>`).join('') +
+    `<option value="none" ${cur === 'none' ? 'selected' : ''}>Not for a project</option>` + (cur ? '' : '<option value="" selected disabled>Pick a project</option>');
+}
+function bindLineSelects(after){
+  $$('[data-line]').forEach(sel => sel.onchange = () => { const b = $(`[data-linesave="${sel.dataset.line}"]`); if (b) b.disabled = !sel.value; });
+  $$('[data-linesave]').forEach(b => b.onclick = () => {
+    const sel = $(`[data-line="${b.dataset.linesave}"]`);
+    run(b, async () => {
+      await call('setLineMatch', { itemId: b.dataset.linesave, projectId: sel.value });
+      flash = { text: 'Saved and re-synced with Paymo.', kind: 'ok' };
+      await after();
+    });
+  });
+}
+function unmatchedView(){
+  const d = S.data.dash;
+  if (!d) return spinner();
+  const list = d.unmatched || [];
+  return `<button class="link back" id="b-uback">‹ Back</button><div class="card"><h2>Unmatched billing</h2>
+    <p class="small mute" style="margin-top:0">Invoice lines from the last 12 months that don't name a project or task, for clients with more than one open project. Pick the project once and it's remembered. Saving re-syncs with Paymo, which can take a few seconds.</p>
+    ${list.length ? `<div class="list">${list.map(l => `<div class="item"><div class="grow"><b>${money(l.amount, 1)}</b> · ${esc(l.client)} · ${esc(dshort(l.date))} · #${esc(l.number)}<div class="small">${esc(l.item)}</div></div>
+      <div class="ctrls"><select data-line="${esc(l.itemId)}" aria-label="Project for this line">${lineOptions(l.options, '')}</select><button class="primary" data-linesave="${esc(l.itemId)}" disabled>Save</button></div></div>`).join('')}</div>` : '<div class="empty">Everything is matched.</div>'}</div>`;
+}
+function bindUnmatched(){
+  const b = $('#b-uback'); if (b) b.onclick = () => go(S.from || 'overview');
+  bindLineSelects(async () => { S.data.dash = await call('dashboard'); render(); });
+}
 function bindProject(){
   const b = $('#b-back'); if (b) b.onclick = () => go(S.from || 'projects', { proj: null, draft: null });
   if (!S.proj) return;
+  bindLineSelects(async () => { S.proj = await call('project', { id: S.pid }); S.data.dash = null; render(); });
   $$('input[name=method]').forEach(r => r.onchange = () => {
     readDraft(); S.draft.method = r.value;
     if (r.value === 'milestones' && !S.draft.milestones.length) S.draft.milestones = [{ date: '', unit: 'pct', val: '', label: '' }];

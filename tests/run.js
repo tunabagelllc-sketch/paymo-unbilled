@@ -156,6 +156,32 @@ eq(d.billed.find(m => m.month === F.LAST_MONTH).status, 'missed', 'last month st
 ok(tg().some(x => x[0] === CUR && x[1] === '103' && x[2] === 2500), 'moved bill now in this month target');
 ok(r.data.targets.length === 2, 'project shows its target history');
 
+console.log('billed so far');
+d = api('dashboard', { token: T }).data;
+eq(d.unmatched.map(u => u.itemId), ['502'], 'deposit line with no project name waits to be matched');
+eq(d.unmatched[0].options.map(o => o.id).sort(), ['101', '102'], 'offered the client\'s open projects');
+let pr = api('project', { token: T, id: '101' }).data;
+eq(pr.lines.map(l => [l.itemId, l.by]), [['501', 'Project name']], 'line with the project name matched to it');
+F.data.invoices.push({ id: 6, client_id: 12, number: '1005', status: 'sent', date: CUR + '-02', total: 1500,
+  invoiceitems: [{ id: 503, item: 'Deposit 30%', description: 'Beta Logo', price_unit: 1500, quantity: 1 }] });
+F.data.invoices.push({ id: 7, client_id: 11, number: '1006', status: 'sent', date: CUR + '-03', total: 270, discount_amount: 30,
+  invoiceitems: [{ id: 504, item: 'Hosting setup', description: 'part 1', price_unit: 300, quantity: 1 }] });
+r = api('syncNow', { token: T });
+d = api('dashboard', { token: T }).data;
+const p103 = d.projects.find(p => p.id === '103');
+eq([p103.unbilled, p103.billedSoFar], [3500, 1500], 'flat project: $5,000 minus $1,500 deposit = $3,500 unbilled');
+eq(d.projects.find(p => p.id === '101').unbilled, 1690 - 270, 'flat task matched by task name: $750 minus $270 (after invoice discount)');
+const cm = d.billed[0];
+eq(cm.billed, 1770, 'this month billed includes the deposit and the task bill');
+ok(cm.clients.find(c => c.name === 'Beta').projects.some(x => x.id === '103' && x.billed === 1500), 'billed shown under the project in the month');
+r = api('setLineMatch', { token: T, itemId: '502', projectId: '102' });
+ok(r.ok, 'you pick the project for the deposit line');
+d = api('dashboard', { token: T }).data;
+eq(d.unmatched.length, 0, 'nothing left to match');
+pr = api('project', { token: T, id: '102' }).data;
+eq(pr.lines.map(l => [l.itemId, l.by, l.amount]), [['502', 'You', 1000]], 'deposit now on Acme Retainer (before tax)');
+ok(api('setLineMatch', { token: T, itemId: 'x', projectId: '102' }).ok === false, 'bad line id refused');
+
 console.log('plans survive a sync, Paymo changes flow through');
 F.data.entries.push({ id: 8, project_id: 101, task_id: 1, user_id: 1, date: today, duration: 3600, billed: false });
 F.data.projects.find(p => p.id === 103).invoiced = true;
@@ -163,7 +189,7 @@ r = api('syncNow', { token: T });
 ok(r.ok, 'second sync');
 d = api('dashboard', { token: T }).data;
 ok(d.projects.find(p => p.id === '101').plan.notes === 'after sign-off', 'plan kept after sync');
-eq(d.projects.find(p => p.id === '101').unbilled, 1840, 'new hour picked up ($150 more)');
+eq(d.projects.find(p => p.id === '101').unbilled, 1690 - 270 + 150, 'new hour picked up ($150 more)');
 eq(d.projects.find(p => p.id === '103').unbilled, 0, 'invoiced flat project: nothing unbilled');
 r = api('savePlan', { token: T, projectId: '106', plan: { method: 'none' } });
 ok(r.ok && r.data.plan === null, 'plan removed');
