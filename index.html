@@ -1,0 +1,763 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1f4e79">
+<meta name="pu-version" content="2026-11-30.1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Unbilled">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http:%2F%2Fwww.w3.org%2F2000%2Fsvg%22 viewBox=%220 0 24 24%22%3E%3Crect width=%2224%22 height=%2224%22 rx=%225%22 fill=%22%231f4e79%22%2F%3E%3Cpath d=%22M12.8 5v1.6c1.6.3 2.7 1.3 2.9 2.8h-2c-.1-.7-.8-1.2-1.9-1.2-1.2 0-1.8.5-1.8 1.1 0 .7.6 1 2.2 1.4 2.3.5 3.7 1.3 3.7 3.2 0 1.6-1.2 2.7-3.1 3V19h-1.6v-1.6c-1.9-.3-3.2-1.4-3.3-3.1h2c.1.8.9 1.4 2.1 1.4 1.3 0 2-.5 2-1.2s-.6-1.1-2.3-1.5c-2.1-.5-3.6-1.2-3.6-3.1 0-1.5 1.2-2.6 3-2.9V5z%22 fill=%22%23fff%22%2F%3E%3C%2Fsvg%3E">
+<title>Paymo Unbilled</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f3f5f8;--card:#fff;--ink:#141a21;--mute:#5b6572;--line:#dde2ea;--brand:#1f4e79;--brand2:#e4edf6;
+--red:#b9281c;--redbg:#fbe7e4;--amb:#9a5b00;--ambbg:#fdf1dc;--grn:#1d7a3e;--grnbg:#e2f3e7;--gry:#eef0f3;--r:14px}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1318;--card:#171c23;--ink:#eef1f5;--mute:#9aa5b2;--line:#2a323d;--brand:#7fb2e5;--brand2:#18283a;
+--red:#ff7a6c;--redbg:#3a1714;--amb:#f0b04f;--ambbg:#33260f;--grn:#5fd38a;--grnbg:#13301d;--gry:#222932}}
+*{box-sizing:border-box;min-width:0}
+html,body{overflow-x:clip;max-width:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Manrope,system-ui,-apple-system,Segoe UI,sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+.wrap{max-width:980px;margin:0 auto;padding:16px max(16px,env(safe-area-inset-left)) 60px}
+h1{font-size:22px;line-height:1.1;margin:0;font-weight:800;letter-spacing:-.01em}
+h2{font-size:18px;margin:0 0 10px;font-weight:800}
+h3{font-size:15px;margin:14px 0 6px;font-weight:800}
+.mute{color:var(--mute)}.small{font-size:13px}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:6px 0 14px}
+header .who{margin-left:auto;display:flex;gap:10px;align-items:center;font-size:14px}
+.logo{width:34px;height:34px;border-radius:10px;background:var(--brand);display:grid;place-items:center;flex:none}
+@media(prefers-color-scheme:dark){.logo{background:#1f4e79}}
+nav{display:flex;gap:6px;overflow-x:auto;padding-bottom:12px;scrollbar-width:none}
+nav button{flex:none}
+nav .ico{display:none}nav .short{display:none}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:12px}
+button,.btn{font:inherit;font-size:15px;font-weight:700;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:10px 14px;min-height:44px;cursor:pointer}
+button.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+@media(prefers-color-scheme:dark){button.primary{color:#0b1a29}}
+button.tab{border-color:transparent;background:transparent;color:var(--mute)}
+button.tab.on{background:var(--card);border-color:var(--line);color:var(--ink)}
+button.danger{color:var(--red)}
+button.link{border:0;background:transparent;color:var(--brand);padding:6px 4px;min-height:36px}
+button:disabled{opacity:.55;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,.pcard:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
+input,select,textarea{font:inherit;font-size:16px;width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px}
+textarea{min-height:70px;resize:vertical}
+label{display:block;font-size:14px;font-weight:700;margin:10px 0 4px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
+.row>*{flex:1 1 160px}.row>button{flex:0 0 auto}
+.msg{padding:10px 12px;border-radius:10px;margin:10px 0;font-size:15px}
+.msg.err{background:var(--redbg);color:var(--red)}.msg.ok{background:var(--grnbg);color:var(--grn)}.msg.info{background:var(--brand2);color:var(--brand)}.msg.warn{background:var(--ambbg);color:var(--amb)}
+.login{max-width:420px;margin:8vh auto 0}
+.pin{font-size:28px;letter-spacing:.4em;text-align:center;font-weight:800}
+.empty{text-align:center;padding:26px 10px;color:var(--mute)}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:s .7s linear infinite;vertical-align:-2px}
+@keyframes s{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.spin{animation:none}}
+.bar{position:sticky;top:0;z-index:1000;background:var(--bg);margin:0 -16px;padding:0 16px;border-bottom:1px solid transparent}
+.bar.shadow{border-bottom-color:var(--line)}
+.badge{display:inline-block;font-size:12px;font-weight:800;border-radius:6px;padding:1px 7px;white-space:nowrap}
+.b-red{background:var(--redbg);color:var(--red)}.b-amb{background:var(--ambbg);color:var(--amb)}.b-grn{background:var(--grnbg);color:var(--grn)}.b-gry{background:var(--gry);color:var(--mute)}.b-blu{background:var(--brand2);color:var(--brand)}
+/* tiles */
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.tile{all:unset;box-sizing:border-box;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;cursor:pointer;display:block}
+.tile b{display:block;font-size:24px;font-weight:800;line-height:1.15;margin-top:2px;overflow-wrap:anywhere}
+.tile span{font-size:13px;color:var(--mute);font-weight:700}
+.tile small{display:block;font-size:12px;color:var(--mute);margin-top:2px}
+.tile.red b{color:var(--red)}.tile.amb b{color:var(--amb)}
+.tile:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
+/* forecast bars */
+.bars{display:grid;gap:6px}
+.brow{display:grid;grid-template-columns:86px minmax(0,1fr) 92px;gap:10px;align-items:center;font-size:14px}
+.brow .lab{font-weight:700;white-space:nowrap}
+.brow .amt{text-align:right;font-weight:800}
+.track{height:18px;border-radius:5px;background:var(--gry);overflow:hidden}
+.fill{height:100%;border-radius:5px;background:var(--brand)}
+.fill.red{background:var(--red)}.fill.amb{background:var(--amb)}.fill.gry{background:var(--mute)}
+.sep{border-top:1px dashed var(--line);margin:4px 0}
+/* project cards */
+.plist{display:grid;gap:8px}
+.pcard{all:unset;box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;cursor:pointer}
+.pcard .t{font-weight:800;font-size:16px;line-height:1.3;overflow-wrap:anywhere}
+.pcard .sub{font-size:13px;color:var(--mute)}
+.pcard .amt{font-weight:800;font-size:18px;text-align:right;white-space:nowrap}
+.pcard .plan{grid-column:1/-1;font-size:13px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.pcard.over{border-color:var(--red)}
+.chips{display:flex;gap:6px;overflow-x:auto;padding:2px 0 10px;scrollbar-width:none}
+.chips button{flex:none;min-height:38px;padding:6px 14px;font-size:14px;border-radius:999px}
+.chips button.on{background:var(--brand);border-color:var(--brand);color:#fff}
+@media(prefers-color-scheme:dark){.chips button.on{color:#0b1a29}}
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.tools input{flex:1 1 100%}.tools select{flex:1 1 40%;width:auto}
+@media(min-width:601px){.tools input{flex:1 1 220px}.tools select{flex:0 1 200px}}
+/* detail */
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px 14px;margin-top:8px;font-size:15px}
+.facts b{display:block;font-size:12px;color:var(--mute);font-weight:700}
+.big{font-size:30px;font-weight:800;line-height:1.1}
+.back{margin-bottom:10px}
+.methods{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:6px 0 4px}
+.methods label{margin:0;display:flex;align-items:center;justify-content:center;text-align:center;border:1px solid var(--line);border-radius:10px;min-height:48px;padding:6px;cursor:pointer;font-size:14px;background:var(--card)}
+.methods input{position:absolute;opacity:0;width:1px;height:1px}
+.methods label.on{background:var(--brand2);border-color:var(--brand);color:var(--brand)}
+.methods label:focus-within{outline:3px solid var(--brand);outline-offset:2px}
+.opt{display:flex;gap:10px;align-items:center;font-weight:600;margin:6px 0;cursor:pointer;min-height:40px;font-size:15px}
+.opt input{width:22px;height:22px;min-height:0;flex:none;margin:0}
+.ms{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 74px minmax(0,1.4fr) 44px;gap:6px;align-items:center;margin-bottom:6px}
+.ms button{min-height:44px;padding:0}
+.sched{list-style:none;padding:0;margin:8px 0 0}
+.sched li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:15px}
+.sched li:first-child{border-top:0}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{text-align:left;padding:8px 6px;border-top:1px solid var(--line);vertical-align:top}
+th{font-size:12px;color:var(--mute);border-top:0;white-space:nowrap}
+td.n,th.n{text-align:right;white-space:nowrap}
+tr.tot td{font-weight:800;border-top:2px solid var(--line)}
+.scroll{overflow-x:auto}
+.fc th:first-child,.fc td:first-child{position:sticky;left:0;background:var(--card);z-index:1;min-width:150px;max-width:220px}
+.fc td.z{color:var(--line)}
+.fc .over{color:var(--red)}
+details summary{cursor:pointer;font-weight:800;padding:6px 0}
+.list .item{border-top:1px solid var(--line);padding:12px 0;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.list .item:first-child{border-top:0}
+.list .grow{flex:1 1 220px}
+.list select{width:auto;min-height:38px;padding:6px 8px;font-size:14px}
+.list button{min-height:38px;padding:6px 12px;font-size:14px}
+.ctrls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.loglist .item{align-items:flex-start}
+.loglist .when{font-size:13px;color:var(--mute);white-space:nowrap}
+.syncline{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:14px;color:var(--mute);margin:-4px 0 10px}
+.syncline button{min-height:34px;padding:4px 12px;font-size:14px}
+.updbar{position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:1500;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+@media(min-width:601px){.updbar{bottom:16px;left:auto;right:16px}}
+.cl-sub{display:flex;gap:4px 14px;flex-wrap:wrap;font-size:13px;color:var(--mute)}
+/* phones */
+@media(max-width:600px){
+  .wrap{padding:8px 12px 40px}.bar{margin:0 -12px;padding:0 12px}
+  header{padding:4px 0 8px}header .who .nm{display:none}
+  h1{font-size:19px}.logo{width:30px;height:30px}
+  .card{padding:14px;border-radius:12px}
+  .tiles{grid-template-columns:1fr 1fr;gap:8px}
+  .tile b{font-size:20px}
+  .brow{grid-template-columns:82px minmax(0,1fr) 78px;gap:8px;font-size:13px}
+  .methods{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .ms{grid-template-columns:minmax(150px,1.6fr) minmax(0,1fr) 62px 44px}
+  .ms .lbl{grid-column:1/-1;order:5}
+  .row>*{flex-basis:100%}.row>button{flex:1 1 auto}
+  nav{position:fixed;left:0;right:0;bottom:0;z-index:1000;background:var(--card);border-top:1px solid var(--line);
+      display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:0;padding:4px 2px calc(4px + env(safe-area-inset-bottom));overflow:visible}
+  nav button.tab{display:flex;flex-direction:column;align-items:center;gap:2px;min-height:54px;padding:4px 2px;font-size:11px;font-weight:700;border:0;border-radius:10px;background:transparent}
+  nav button.tab.on{background:var(--brand2);color:var(--brand)}
+  nav .ico{display:block}
+  nav .full{display:none}nav .short{display:inline}
+  body{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+  .hide-sm{display:none}
+}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><p class="mute">Loading…</p></div>
+<script>
+window.onerror = function (m, src, line, col, e) {
+  var msg = String(m) + ' @' + line + ':' + col + (e && e.stack ? ' | ' + String(e.stack).slice(0, 300) : '');
+  try {
+    var args = { msg: msg, ua: navigator.userAgent };
+    if (window.google && google.script && google.script.run) google.script.run.api('clientError', args);
+  } catch (x) {}
+  var el = document.getElementById('app');
+  if (el && /Loading/.test(el.textContent)) el.innerHTML = '<p style="color:#b9281c">Something went wrong loading the page. Details were sent to the admin log.</p>';
+};
+window.addEventListener('unhandledrejection', function (ev) { window.onerror('Unhandled: ' + (ev.reason && ev.reason.message || ev.reason), '', 0, 0, ev.reason); });
+</script>
+
+<script>
+{
+// If this page is ever hosted outside Google (e.g. GitHub Pages), put the web app /exec link here.
+const API = '';
+const KEY = 'pu_token';
+const S = { token: get(KEY), me: null, view: 'overview', data: {}, busy: false,
+  login: { step: 'email', email: get('pu_email') || '', name: '' },
+  f: { q: '', show: 'unbilled', client: '', sort: 'amount' }, fc: { by: 'client' },
+  pid: null, proj: null, draft: null, from: 'projects', confirm: null };
+
+function get(k){ try { return localStorage.getItem(k) || ''; } catch(e){ return ''; } }
+function set(k,v){ try { v ? localStorage.setItem(k,v) : localStorage.removeItem(k); } catch(e){} }
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function device(){ const u = navigator.userAgent; const os = /iPhone|iPad/.test(u) ? 'iPhone/iPad' : /Android/.test(u) ? 'Android' : /Windows/.test(u) ? 'Windows' : /Mac/.test(u) ? 'Mac' : 'Other'; const b = u.includes('Edg/') ? 'Edge' : u.includes('Chrome/') ? 'Chrome' : u.includes('Safari/') ? 'Safari' : u.includes('Firefox/') ? 'Firefox' : 'Browser'; return b + ' on ' + os; }
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+
+// ---------------- formatting ----------------
+let CUR = 'USD';
+function money(n, cents){
+  n = Number(n) || 0;
+  try { return new Intl.NumberFormat('en-US', { style: 'currency', currency: CUR, minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 }).format(n); }
+  catch(e){ return '$' + n.toFixed(cents ? 2 : 0); }
+}
+const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function dlong(d){ if (!d) return ''; const [y,m,dd] = d.split('-').map(Number); return MON[m-1] + ' ' + dd + ', ' + y; }
+function dshort(d){ if (!d) return ''; const [y,m,dd] = d.split('-').map(Number); const ty = (S.data.dash && S.data.dash.today || '').slice(0,4); return MON[m-1] + ' ' + dd + (String(y) === ty ? '' : ', ' + y); }
+function mlabel(m, short){ const [y,mm] = m.split('-').map(Number); return MON[mm-1] + (short ? " '" + String(y).slice(2) : ' ' + y); }
+function hrs(h){ return (Math.round(h * 100) / 100).toLocaleString('en-US') + ' h'; }
+function ago(ms){ if (!ms) return 'never'; const m = Math.round((Date.now() - ms) / 60000); if (m < 1) return 'just now'; if (m < 60) return m + ' min ago'; const h = Math.round(m / 60); if (h < 24) return h + ' h ago'; return Math.round(h / 24) + ' days ago'; }
+
+// ---------------- server calls ----------------
+const IN_GOOGLE = !!(window.google && google.script && google.script.run);
+async function viaFetch(action, args){
+  if (!API) throw new Error('This copy of the site is not connected yet.');
+  let r;
+  try {
+    const res = await fetch(API + '?action=' + encodeURIComponent(action) + '&args=' + encodeURIComponent(JSON.stringify(args)), { credentials: 'omit', cache: 'no-store' });
+    r = await res.json();
+  } catch(e){ throw new Error('Connection problem. Check your internet and try again.'); }
+  if (r && r.ok) return r.data;
+  if (r && r.auth) signedOut();
+  throw new Error(r ? r.error : 'No answer from the server.');
+}
+function call(action, args){
+  const full = Object.assign({}, args || {}, { token: S.token, device: device() });
+  if (!IN_GOOGLE) return viaFetch(action, full);
+  return new Promise((resolve, reject) => {
+    google.script.run
+      .withSuccessHandler(r => {
+        if (r && r.ok) return resolve(r.data);
+        if (r && r.auth) { signedOut(); }
+        reject(new Error(r ? r.error : 'No answer from the server.'));
+      })
+      .withFailureHandler(e => reject(new Error(e && e.message ? e.message : 'Connection problem. Try again.')))
+      .api(action, full);
+  });
+}
+function signedOut(){ S.token = ''; S.me = null; set(KEY, ''); S.login.step = 'email'; render(); }
+
+let flash = null;
+function note(text, kind){ flash = { text, kind: kind || 'info' }; render(); }
+function noteHtml(){ if (!flash) return ''; const f = flash; flash = null; return `<div class="msg ${f.kind}" role="status">${esc(f.text)}</div>`; }
+
+async function run(btn, fn){
+  if (S.busy) return; S.busy = true;
+  const old = btn ? btn.innerHTML : '';
+  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spin"></span>'; }
+  try { await fn(); } catch(e){ note(e.message, 'err'); }
+  finally { S.busy = false; if (btn && document.body.contains(btn)) { btn.disabled = false; btn.innerHTML = old; } }
+}
+
+// ---------------- login ----------------
+function logoSvg(s){ s = s || 18; return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" d="M12.8 3v1.9c2 .4 3.3 1.7 3.5 3.5h-2.4c-.2-.9-1-1.5-2.3-1.5-1.4 0-2.2.6-2.2 1.4 0 .8.7 1.2 2.6 1.7 2.8.6 4.5 1.6 4.5 3.9 0 1.9-1.4 3.2-3.7 3.6V19h-1.9v-1.9c-2.3-.4-3.9-1.7-4-3.8h2.4c.1 1 1.1 1.7 2.6 1.7 1.6 0 2.4-.6 2.4-1.5s-.7-1.3-2.8-1.8c-2.6-.6-4.3-1.5-4.3-3.7 0-1.8 1.4-3.2 3.6-3.5V3z"/></svg>`; }
+function loginView(){
+  const L = S.login;
+  let body = '';
+  if (L.step === 'email') body = `
+    <form id="f-email">
+      <label for="email">Email</label>
+      <input id="email" type="email" autocomplete="email" required value="${esc(L.email)}" placeholder="you@example.com">
+      <label for="name">Your name <span class="mute small">(first time only)</span></label>
+      <input id="name" autocomplete="name" value="${esc(L.name)}" placeholder="First and last name">
+      <div style="margin-top:14px"><button class="primary" id="b-send" style="width:100%">Email me a PIN</button></div>
+    </form>`;
+  else if (L.step === 'pin') body = `
+    <p>We emailed a 6-digit PIN to <b>${esc(L.email)}</b>. It works for 10 minutes.</p>
+    <form id="f-pin">
+      <label for="pin">PIN</label>
+      <input id="pin" class="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required>
+      <div style="margin-top:14px"><button class="primary" id="b-pin" style="width:100%">Log in</button></div>
+    </form>
+    <div class="row" style="margin-top:10px"><button id="b-back" class="tab">Use a different email</button><button id="b-resend" class="tab">Send a new PIN</button></div>`;
+  else if (L.step === 'pending') body = `<div class="msg info">Your request was sent. You'll get an email at <b>${esc(L.email)}</b> once an admin approves you. Then come back here to log in.</div><button id="b-back" class="tab">Back</button>`;
+  else if (L.step === 'blocked') body = `<div class="msg err">This email can't log in. Ask the admin if that's a mistake.</div><button id="b-back" class="tab">Back</button>`;
+  return `<div class="login card">
+    <div class="row" style="margin-bottom:6px;align-items:center"><div class="logo" style="flex:none">${logoSvg()}</div><h1 style="flex:1">Paymo Unbilled</h1></div>
+    <p class="mute" style="margin-top:4px">What's unbilled in Paymo for every project and client, and when you plan to bill it.</p>
+    ${noteHtml()}${body}</div>`;
+}
+function bindLogin(){
+  const L = S.login;
+  const fe = $('#f-email'); if (fe) fe.onsubmit = e => { e.preventDefault(); sendPin($('#b-send')); };
+  const fp = $('#f-pin'); if (fp) { fp.onsubmit = e => { e.preventDefault(); checkPin($('#b-pin')); }; setTimeout(() => $('#pin') && $('#pin').focus(), 50); }
+  const bb = $('#b-back'); if (bb) bb.onclick = () => { L.step = 'email'; render(); };
+  const br = $('#b-resend'); if (br) br.onclick = () => sendPin(br);
+}
+function sendPin(btn){
+  const L = S.login;
+  if ($('#email')) { L.email = $('#email').value.trim().toLowerCase(); L.name = $('#name').value.trim(); }
+  run(btn, async () => {
+    const r = await call('requestPin', { email: L.email, name: L.name });
+    set('pu_email', L.email);
+    L.step = r.state === 'sent' ? 'pin' : r.state;
+    if (r.state === 'sent') flash = { text: 'PIN sent. Check your email (and spam folder).', kind: 'ok' };
+    render();
+  });
+}
+function checkPin(btn){
+  const L = S.login;
+  run(btn, async () => {
+    const r = await call('verifyPin', { email: L.email, pin: $('#pin').value });
+    S.token = r.token; S.me = r.me; set(KEY, r.token);
+    S.view = 'overview'; render(); load('overview');
+  });
+}
+
+// ---------------- shell ----------------
+const VIEWS = [['overview','Overview',0,'Home'],['projects','Projects',0,'Projects'],['clients','Clients',0,'Clients'],['forecast','Forecast',0,'Forecast'],['settings','Settings',1,'Settings']];
+const ADMIN_SUB = ['settings','users','activity'];
+const ICONS = {
+  overview: 'M3 13h8V3H3zm0 8h8v-6H3zm10 0h8V11h-8zm0-18v6h8V3z',
+  projects: 'M4 6h16v2H4zm0 5h16v2H4zm0 5h10v2H4z',
+  clients: 'M16 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm-8 0a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm0 2c-2.3 0-7 1.2-7 3.5V19h14v-2.5C15 14.2 10.3 13 8 13zm8 0h-1a4.6 4.6 0 0 1 2 3.5V19h6v-2.5c0-2.3-4.7-3.5-7-3.5z',
+  forecast: 'M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V9h14zM7 11h5v5H7z',
+  settings: 'M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7 7 0 0 0-1.7-1L15 3h-4l-.4 2.9a7 7 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7 7 0 0 0 1.7 1L11 21h4l.4-2.9a7 7 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 3.5-3.5 3.5 3.5 0 0 1-3.5 3.5z'
+};
+function navOn(v){ if (v === 'project') return S.from; return ADMIN_SUB.includes(S.view) ? 'settings' : S.view; }
+function shell(inner){
+  const admin = S.me && S.me.role === 'admin';
+  const on = navOn(S.view);
+  const tabs = VIEWS.filter(v => !v[2] || admin).map(v => `<button class="tab ${on===v[0]?'on':''}" data-view="${v[0]}"><svg class="ico" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="${ICONS[v[0]]}"/></svg><span class="full">${v[1]}</span><span class="short">${v[3]}</span></button>`).join('');
+  const pending = (S.data.users || []).filter(u => u.status === 'pending').length;
+  return `<div class="bar" id="bar"><header><div class="logo">${logoSvg()}</div><h1>Paymo Unbilled</h1>
+    <div class="who"><span class="mute nm">${esc(S.me.name || S.me.email)}</span><button id="b-out" class="tab">Log out</button></div></header>
+    <nav>${tabs}</nav></div>${pending && admin && S.view !== 'users' ? `<div class="msg info">${pending} ${pending>1?'people are':'person is'} waiting for approval. <a href="#" id="go-users">Review</a></div>` : ''}
+    ${noteHtml()}${inner}`;
+}
+
+function go(view, extra){
+  Object.assign(S, extra || {});
+  S.view = view; S.confirm = null;
+  render(); load(view); window.scrollTo(0, 0);
+}
+function render(){
+  const el = $('#app');
+  if (!S.me) { el.innerHTML = loginView(); bindLogin(); return; }
+  const V = { overview: [overviewView, bindOverview], projects: [projectsView, bindProjects], clients: [clientsView, bindClients],
+              forecast: [forecastView, bindForecast], project: [projectView, bindProject], settings: [settingsView, bindSettings],
+              users: [usersView, bindUsers], activity: [activityView, () => {}] }[S.view] || [overviewView, bindOverview];
+  el.innerHTML = shell(V[0]());
+  $$('[data-view]').forEach(b => b.onclick = () => go(b.dataset.view));
+  $('#b-out').onclick = () => run($('#b-out'), async () => { try { await call('logout'); } catch(e){} signedOut(); });
+  const gu = $('#go-users'); if (gu) gu.onclick = e => { e.preventDefault(); go('users'); };
+  $$('[data-sub]').forEach(b => b.onclick = () => go(b.dataset.sub));
+  const sn = $('#b-syncnow'); if (sn) sn.onclick = () => syncNow(sn);
+  V[1]();
+}
+
+async function load(view){
+  try {
+    if (['overview','projects','clients','forecast'].includes(view)) {
+      S.data.dash = await call('dashboard');
+      CUR = (S.data.dash.sync.stats && S.data.dash.sync.stats.currency) || 'USD';
+    }
+    if (view === 'project') S.proj = await call('project', { id: S.pid });
+    if (view === 'users') S.data.users = await call('listUsers');
+    if (view === 'activity') S.data.log = await call('listLoginLog');
+    if (view === 'settings') S.data.settings = await call('getSettings');
+    if (S.me && S.me.role === 'admin' && view === 'overview' && !S.data.users) S.data.users = await call('listUsers');
+    if (S.view === view) render();
+  } catch(e){ if (S.me) note(e.message, 'err'); }
+}
+const spinner = () => '<div class="card empty"><span class="spin"></span></div>';
+
+function syncNow(btn){
+  run(btn, async () => {
+    const r = await call('syncNow');
+    S.data.settings = r.settings;
+    flash = { text: `Synced from Paymo: ${r.stats.projects} projects, ${r.stats.clients} clients.`, kind: 'ok' };
+    S.data.dash = await call('dashboard');
+    render();
+  });
+}
+function syncLine(d){
+  const s = d.sync, admin = S.me.role === 'admin';
+  if (!s.hasKey) return `<div class="msg warn">Paymo isn't connected yet. ${admin ? 'Add your Paymo API key on the <a href="#" data-sub="settings">Settings</a> page.' : 'Ask an admin to add the Paymo API key.'}</div>`;
+  return `<div class="syncline"><span>${s.company ? esc(s.company) + ' · ' : ''}Synced from Paymo ${esc(ago(s.lastMs))}</span>
+    ${admin ? '<button id="b-syncnow">Sync now</button>' : ''}</div>
+    ${s.error ? `<div class="msg err">Last sync failed: ${esc(s.error)}</div>` : ''}`;
+}
+
+// ---------------- plan text ----------------
+function planText(p){
+  const pl = p.plan;
+  if (!pl) return '';
+  if (pl.method === 'hold') return 'On hold' + (pl.date ? ' · look again ' + dshort(pl.date) : '');
+  if (pl.method === 'once') return (pl.amount == null ? 'Bill everything' : 'Bill ' + money(pl.amount)) + ' on ' + dshort(pl.date);
+  if (pl.method === 'monthly') {
+    const every = pl.every === 1 ? 'Monthly' : pl.every === 12 ? 'Yearly' : 'Every ' + pl.every + ' months';
+    const amt = pl.amount != null ? money(pl.amount) : 'split in ' + pl.count;
+    return every + ' · ' + amt + ' from ' + dshort(pl.date) + (pl.count && pl.amount != null ? ' · ' + pl.count + ' bills' : '');
+  }
+  if (pl.method === 'milestones') return pl.milestones.length + ' milestone' + (pl.milestones.length > 1 ? 's' : '');
+  return '';
+}
+function planBadges(p){
+  const out = [];
+  if (p.unbilled > 0 && !p.plan) out.push('<span class="badge b-amb">No plan</span>');
+  if (p.overdue > 0) out.push(`<span class="badge b-red">${money(p.overdue)} past due</span>`);
+  if (p.plan && p.plan.method === 'hold') out.push('<span class="badge b-gry">On hold</span>');
+  if (p.old) out.push(`<span class="badge b-amb">${p.ageDays} days old</span>`);
+  if (!p.active) out.push('<span class="badge b-gry">Archived</span>');
+  return out.join('');
+}
+function pcard(p){
+  const pt = planText(p);
+  const sub = [p.client, p.type === 'Hourly' ? hrs(p.hours) : p.type].filter(Boolean).join(' · ');
+  const next = p.next ? ' · next ' + money(p.next.amount) + ' ' + dshort(p.next.date) : '';
+  return `<button class="pcard ${p.overdue > 0 ? 'over' : ''}" data-pid="${esc(p.id)}">
+    <div><div class="t">${esc(p.name)}</div><div class="sub">${esc(sub)}</div></div>
+    <div class="amt">${money(p.unbilled)}</div>
+    <div class="plan">${planBadges(p)}${pt ? `<span class="mute">${esc(pt + (p.plan.method !== 'hold' ? next : ''))}</span>` : ''}</div></button>`;
+}
+function bindPcards(){ $$('[data-pid]').forEach(b => b.onclick = () => go('project', { pid: b.dataset.pid, proj: null, draft: null, from: navOn(S.view) })); }
+
+// ---------------- overview ----------------
+function overviewView(){
+  const d = S.data.dash;
+  if (!d) return spinner();
+  const t = d.totals, n3 = t.byMonth.slice(0, 3).reduce((a, b) => a + b, 0);
+  const rows = d.months.map((m, i) => ({ lab: mlabel(m, true), amt: t.byMonth[i], cls: '' }));
+  const extra = [
+    { lab: 'Past due', amt: t.overdue, cls: 'red' }, { lab: 'Not planned', amt: t.notPlanned, cls: 'amb' },
+    { lab: 'On hold', amt: t.hold, cls: 'gry' }, { lab: 'Later', amt: t.later, cls: '' }].filter(x => x.amt > 0);
+  const max = Math.max(1, ...rows.map(r => r.amt), ...extra.map(r => r.amt));
+  const bar = r => `<div class="brow"><span class="lab">${esc(r.lab)}</span><div class="track"><div class="fill ${r.cls}" style="width:${Math.max(r.amt > 0 ? 1.5 : 0, r.amt / max * 100)}%"></div></div><span class="amt">${money(r.amt)}</span></div>`;
+  const past = d.projects.filter(p => p.overdue > 0).sort((a, b) => b.overdue - a.overdue);
+  const noplan = d.projects.filter(p => p.unbilled > 0 && !p.plan);
+  const attention = past.concat(noplan.filter(p => !past.includes(p))).slice(0, 8);
+  return `${syncLine(d)}
+    <div class="tiles">
+      <button class="tile" data-go="unbilled"><span>Unbilled now</span><b>${money(t.unbilled)}</b><small>${d.projects.filter(p => p.unbilled > 0).length} projects</small></button>
+      <button class="tile ${t.overdue > 0 ? 'red' : ''}" data-go="overdue"><span>Past due</span><b>${money(t.overdue)}</b><small>planned date passed</small></button>
+      <button class="tile ${t.notPlanned > 0 ? 'amb' : ''}" data-go="noplan"><span>Not planned</span><b>${money(t.notPlanned)}</b><small>${t.noPlan} project${t.noPlan === 1 ? '' : 's'} with no plan</small></button>
+      <button class="tile" data-go="forecast"><span>Next 3 months</span><b>${money(n3)}</b><small>planned to bill</small></button>
+    </div>
+    <div class="card"><h2>When it gets billed</h2>
+      <div class="bars">${rows.map(bar).join('')}${extra.length ? '<div class="sep"></div>' + extra.map(bar).join('') : ''}</div>
+      <p class="small mute" style="margin-bottom:0">Each month adds up the billing plans you set per project. "Not planned" is unbilled work no plan covers yet.</p></div>
+    ${attention.length ? `<div class="card"><h2>Needs a look</h2><div class="plist">${attention.map(pcard).join('')}</div>
+      ${noplan.length + past.length > attention.length ? `<button class="link" data-go="noplan">See all</button>` : ''}</div>` : ''}`;
+}
+function bindOverview(){
+  bindPcards();
+  $$('[data-go]').forEach(b => b.onclick = () => {
+    const g = b.dataset.go;
+    if (g === 'forecast') return go('forecast');
+    S.f.show = g; S.f.client = ''; go('projects');
+  });
+}
+
+// ---------------- projects ----------------
+const SHOWS = [['unbilled','Unbilled'],['noplan','No plan'],['overdue','Past due'],['hold','On hold'],['planned','Planned'],['all','All projects']];
+function filtered(){
+  const d = S.data.dash, f = S.f, q = f.q.trim().toLowerCase();
+  let list = d.projects.filter(p => {
+    if (f.client && p.clientId !== f.client) return false;
+    if (q && !(p.name.toLowerCase().includes(q) || p.client.toLowerCase().includes(q))) return false;
+    if (f.show === 'unbilled') return p.unbilled > 0;
+    if (f.show === 'noplan') return p.unbilled > 0 && !p.plan;
+    if (f.show === 'overdue') return p.overdue > 0;
+    if (f.show === 'hold') return p.plan && p.plan.method === 'hold';
+    if (f.show === 'planned') return p.plan && p.plan.method !== 'hold';
+    return true;
+  });
+  const by = { amount: (a, b) => b.unbilled - a.unbilled, oldest: (a, b) => (b.ageDays || -1) - (a.ageDays || -1),
+               next: (a, b) => (a.next ? a.next.date : '9') < (b.next ? b.next.date : '9') ? -1 : 1, name: (a, b) => a.name.localeCompare(b.name) };
+  return list.sort(by[f.sort] || by.amount);
+}
+function projectsView(){
+  const d = S.data.dash;
+  if (!d) return spinner();
+  const list = filtered(), f = S.f;
+  const sum = list.reduce((a, p) => a + p.unbilled, 0);
+  const clients = d.clients.filter(c => d.projects.some(p => p.clientId === c.id));
+  return `${syncLine(d)}
+    <div class="tools">
+      <input id="q" type="search" placeholder="Search projects or clients" value="${esc(f.q)}" aria-label="Search">
+      <select id="fcl" aria-label="Client"><option value="">All clients</option>${clients.map(c => `<option value="${esc(c.id)}" ${f.client===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select>
+      <select id="fsort" aria-label="Sort"><option value="amount" ${f.sort==='amount'?'selected':''}>Biggest first</option><option value="oldest" ${f.sort==='oldest'?'selected':''}>Oldest work first</option><option value="next" ${f.sort==='next'?'selected':''}>Next bill first</option><option value="name" ${f.sort==='name'?'selected':''}>A to Z</option></select>
+    </div>
+    <div class="chips">${SHOWS.map(s => `<button data-show="${s[0]}" class="${f.show===s[0]?'on':''}">${s[1]}</button>`).join('')}</div>
+    <p class="small mute" style="margin:0 0 8px">${list.length} project${list.length===1?'':'s'} · ${money(sum)} unbilled</p>
+    <div class="plist" id="plist">${list.map(pcard).join('') || '<div class="card empty">No projects here.</div>'}</div>`;
+}
+function bindProjects(){
+  bindPcards();
+  const q = $('#q');
+  if (q) q.oninput = () => { S.f.q = q.value; const pos = q.selectionStart; render(); const n = $('#q'); n.focus(); try { n.setSelectionRange(pos, pos); } catch(e){} };
+  const c = $('#fcl'); if (c) c.onchange = () => { S.f.client = c.value; render(); };
+  const s = $('#fsort'); if (s) s.onchange = () => { S.f.sort = s.value; render(); };
+  $$('[data-show]').forEach(b => b.onclick = () => { S.f.show = b.dataset.show; render(); });
+}
+
+// ---------------- clients ----------------
+function clientsView(){
+  const d = S.data.dash;
+  if (!d) return spinner();
+  const list = d.clients.filter(c => c.unbilled > 0 || c.projects);
+  const rest = d.clients.filter(c => !(c.unbilled > 0 || c.projects));
+  const card = c => {
+    const n3 = c.byMonth.slice(0, 3).reduce((a, b) => a + b, 0);
+    return `<button class="pcard ${c.overdue > 0 ? 'over' : ''}" data-cid="${esc(c.id)}">
+      <div><div class="t">${esc(c.name)}</div><div class="sub">${c.projects} project${c.projects===1?'':'s'} with unbilled${c.lastInvoice ? ' · last invoice ' + dshort(c.lastInvoice) + (c.lastTotal != null ? ' (' + money(c.lastTotal) + ')' : '') : ''}</div></div>
+      <div class="amt">${money(c.unbilled)}</div>
+      <div class="plan">${c.overdue > 0 ? `<span class="badge b-red">${money(c.overdue)} past due</span>` : ''}${c.noPlan ? `<span class="badge b-amb">${c.noPlan} no plan</span>` : ''}
+        <span class="mute">Next 3 months ${money(n3)} · billed this year ${money(c.invoicedYear)}</span></div></button>`;
+  };
+  return `${syncLine(d)}<div class="plist">${list.map(card).join('') || '<div class="card empty">Nothing unbilled.</div>'}</div>
+    ${rest.length ? `<details class="card" style="margin-top:12px"><summary>Clients with nothing unbilled (${rest.length})</summary><div class="plist" style="margin-top:8px">${rest.map(card).join('')}</div></details>` : ''}`;
+}
+function bindClients(){
+  $$('[data-cid]').forEach(b => b.onclick = () => { S.f.client = b.dataset.cid; S.f.show = 'all'; S.f.q = ''; go('projects'); });
+}
+
+// ---------------- forecast ----------------
+function forecastView(){
+  const d = S.data.dash;
+  if (!d) return spinner();
+  const by = S.fc.by;
+  let rows = by === 'client'
+    ? d.clients.map(c => ({ id: c.id, name: c.name, overdue: c.overdue, months: c.byMonth, later: c.later, notPlanned: c.notPlanned, hold: c.hold, unbilled: c.unbilled }))
+    : d.projects.map(p => ({ id: p.id, pid: p.id, name: p.name, sub: p.client, overdue: p.overdue, months: p.byMonth, later: p.later, notPlanned: p.notPlanned, hold: p.hold, unbilled: p.unbilled }));
+  rows = rows.filter(r => r.unbilled > 0 || r.months.some(v => v > 0));
+  const total = (k, i) => rows.reduce((a, r) => a + (i == null ? r[k] : r.months[i]), 0);
+  const cell = (v, cls) => `<td class="n ${v ? cls || '' : 'z'}">${v ? money(v) : '–'}</td>`;
+  const head = `<tr><th>${by === 'client' ? 'Client' : 'Project'}</th><th class="n">Past due</th>${d.months.map(m => `<th class="n">${mlabel(m, true)}</th>`).join('')}<th class="n">Later</th><th class="n">Not planned</th><th class="n">On hold</th></tr>`;
+  const body = rows.map(r => `<tr><td>${r.pid ? `<a href="#" data-fpid="${esc(r.pid)}">${esc(r.name)}</a><div class="small mute">${esc(r.sub)}</div>` : esc(r.name)}</td>${cell(r.overdue, 'over')}${r.months.map(v => cell(v)).join('')}${cell(r.later)}${cell(r.notPlanned)}${cell(r.hold)}</tr>`).join('');
+  const tot = `<tr class="tot"><td>Total</td>${cell(total('overdue'), 'over')}${d.months.map((m, i) => cell(total(null, i))).join('')}${cell(total('later'))}${cell(total('notPlanned'))}${cell(total('hold'))}</tr>`;
+  return `${syncLine(d)}<div class="card"><div class="row" style="align-items:center;margin-bottom:6px"><h2 style="margin:0">Billing forecast</h2>
+      <div class="chips" style="padding:0;flex:0 0 auto"><button data-by="client" class="${by==='client'?'on':''}">By client</button><button data-by="project" class="${by==='project'?'on':''}">By project</button></div></div>
+    <p class="small mute" style="margin-top:0">From the billing plan on each project. Past-due amounts are plans whose date passed and that still show unbilled in Paymo.</p>
+    <div class="scroll"><table class="fc"><thead>${head}</thead><tbody>${body || `<tr><td colspan="${d.months.length + 5}" class="empty">Nothing unbilled.</td></tr>`}${rows.length ? tot : ''}</tbody></table></div></div>`;
+}
+function bindForecast(){
+  $$('[data-by]').forEach(b => b.onclick = () => { S.fc.by = b.dataset.by; render(); });
+  $$('[data-fpid]').forEach(a => a.onclick = e => { e.preventDefault(); go('project', { pid: a.dataset.fpid, proj: null, draft: null, from: 'forecast' }); });
+}
+
+// ---------------- one project ----------------
+function draftFrom(plan){
+  const p = plan || {};
+  return { method: p.method || 'none', date: p.date || '', every: p.every || 1, count: p.count == null ? '' : p.count,
+           amount: p.amount == null ? '' : p.amount, all: p.method === 'once' ? p.amount == null : true,
+           milestones: (p.milestones || []).map(m => ({ date: m.date, unit: m.pct != null ? 'pct' : 'amt', val: m.pct != null ? m.pct : m.amount, label: m.label || '' })),
+           notes: p.notes || '' };
+}
+function projectView(){
+  const p = S.proj;
+  if (!p) return spinner();
+  if (!S.draft) S.draft = draftFrom(p.plan);
+  const D = S.draft;
+  const back = `<button class="link back" id="b-back">‹ Back</button>`;
+  const facts = [
+    p.type === 'Hourly' ? ['Unbilled time', `${money(p.time, 1)}<div class="small mute">${hrs(p.hours)}${p.rate != null ? ' · project rate ' + money(p.rate, 1) : ''}</div>`] : null,
+    p.flat ? ['Flat rate', money(p.flat, 1)] : null,
+    p.expenses ? ['Expenses', money(p.expenses, 1)] : null,
+    p.oldest ? ['Unbilled since', dlong(p.oldest)] : null,
+    p.newest ? ['Latest unbilled', dlong(p.newest)] : null
+  ].filter(Boolean);
+  // time breakdown
+  const group = (key) => {
+    const m = {};
+    p.timeRows.forEach(t => { const k = t[key] || '—'; m[k] = m[k] || { k, hours: 0, amount: 0 }; m[k].hours += t.hours; m[k].amount += t.amount; });
+    return Object.values(m);
+  };
+  const byMonth = group('month').sort((a, b) => a.k < b.k ? -1 : 1);
+  const byUser = group('user').sort((a, b) => b.amount - a.amount);
+  const byTask = group('task').sort((a, b) => b.amount - a.amount);
+  const tbl = (rows, label, fmtK) => `<table><thead><tr><th>${label}</th><th class="n">Hours</th><th class="n">Amount</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(fmtK ? fmtK(r.k) : r.k)}</td><td class="n">${hrs(r.hours)}</td><td class="n">${money(r.amount, 1)}</td></tr>`).join('')}</tbody></table>`;
+
+  return `${back}<div class="card">
+      <div class="small mute">${esc(p.client)} · ${esc(p.type)}${p.active ? '' : ' · archived'}</div>
+      <h2 style="margin:2px 0 6px">${esc(p.name)}</h2>
+      <div class="big">${money(p.unbilled, 1)}</div><div class="small mute">unbilled in Paymo</div>
+      <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">${planBadges(p)}</div>
+      ${p.note ? `<div class="msg warn">${esc(p.note)}</div>` : ''}
+      <div class="facts">${facts.map(f => `<div><b>${f[0]}</b>${f[1]}</div>`).join('')}</div></div>
+    <div class="card"><h2>Billing plan</h2>${planEditor(D, p)}</div>
+    ${p.items.length && p.plan && p.plan.method !== 'hold' ? `<div class="card"><h2>Expected bills</h2><ul class="sched">${p.items.map(it => {
+      const pastDue = it.date < (S.data.dash ? S.data.dash.today : '') && p.plan.method !== 'monthly';
+      return `<li><span>${dlong(it.date)}${it.label ? ' · ' + esc(it.label) : ''}${pastDue ? ' <span class="badge b-red">past due</span>' : ''}</span><b>${money(it.amount, 1)}</b></li>`; }).join('')}</ul>
+      ${p.notPlanned > 0 ? `<div class="msg warn">${money(p.notPlanned, 1)} of the unbilled isn't covered by this plan.</div>` : ''}</div>` : ''}
+    ${p.timeRows.length ? `<div class="card"><h2>Unbilled time</h2>
+      <details open><summary>By month</summary>${tbl(byMonth, 'Month', mlabel)}</details>
+      <details><summary>By person</summary>${tbl(byUser, 'Person')}</details>
+      <details><summary>By task</summary>${tbl(byTask, 'Task')}</details></div>` : ''}
+    ${p.other.length ? `<div class="card"><h2>Flat rate and expenses</h2><table><thead><tr><th>Item</th><th>Date</th><th class="n">Amount</th></tr></thead><tbody>${p.other.map(o => `<tr><td>${esc(o.name)}<div class="small mute">${esc(o.kind)}</div></td><td>${esc(dshort(o.date))}</td><td class="n">${money(o.amount, 1)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
+}
+const METHOD_LABELS = [['once','One date'],['monthly','Repeating'],['milestones','Milestones'],['hold','On hold'],['none','No plan']];
+function planEditor(D, p){
+  const m = D.method;
+  let body = '';
+  if (m === 'once') body = `
+    <div class="row"><div><label for="pd">Bill on</label><input type="date" id="pd" value="${esc(D.date)}"></div></div>
+    <label class="opt"><input type="radio" name="amt" value="all" ${D.all ? 'checked' : ''}> Everything unbilled at that time (now ${money(p.unbilled, 1)})</label>
+    <label class="opt"><input type="radio" name="amt" value="set" ${D.all ? '' : 'checked'}> A set amount</label>
+    ${D.all ? '' : `<div class="row"><div><label for="pa">Amount</label><input id="pa" inputmode="decimal" value="${esc(D.amount)}" placeholder="0.00"></div></div>`}`;
+  if (m === 'monthly') body = `
+    <div class="row">
+      <div><label for="pd">First bill</label><input type="date" id="pd" value="${esc(D.date)}"></div>
+      <div><label for="pe">How often</label><select id="pe">${[[1,'Every month'],[2,'Every 2 months'],[3,'Every 3 months'],[4,'Every 4 months'],[6,'Every 6 months'],[12,'Every year']].map(o => `<option value="${o[0]}" ${Number(D.every)===o[0]?'selected':''}>${o[1]}</option>`).join('')}</select></div></div>
+    <div class="row">
+      <div><label for="pa">Amount each bill</label><input id="pa" inputmode="decimal" value="${esc(D.amount)}" placeholder="Blank = split the unbilled"></div>
+      <div><label for="pc">Number of bills</label><input id="pc" inputmode="numeric" value="${esc(D.count)}" placeholder="Blank = keeps going"></div></div>
+    <p class="small mute">Leave the amount blank to split what's unbilled now (${money(p.unbilled, 1)}) evenly over the number of bills.</p>`;
+  if (m === 'milestones') {
+    const pctSum = D.milestones.reduce((a, x) => a + (x.unit === 'pct' ? Number(x.val) || 0 : 0), 0);
+    const amtSum = D.milestones.reduce((a, x) => a + (x.unit === 'pct' ? (Number(x.val) || 0) / 100 * p.unbilled : Number(x.val) || 0), 0);
+    body = `<p class="small mute" style="margin:4px 0 8px">Percents are of what's unbilled at the time (now ${money(p.unbilled, 1)}).</p>
+      ${D.milestones.map((x, i) => `<div class="ms">
+        <input type="date" data-ms="${i}" data-k="date" value="${esc(x.date)}" aria-label="Milestone ${i+1} date">
+        <input inputmode="decimal" data-ms="${i}" data-k="val" value="${esc(x.val)}" placeholder="${x.unit === 'pct' ? '%' : 'Amount'}" aria-label="Milestone ${i+1} ${x.unit === 'pct' ? 'percent' : 'amount'}">
+        <select data-ms="${i}" data-k="unit" aria-label="Percent or amount"><option value="pct" ${x.unit==='pct'?'selected':''}>%</option><option value="amt" ${x.unit==='amt'?'selected':''}>$</option></select>
+        <input class="lbl" data-ms="${i}" data-k="label" value="${esc(x.label)}" placeholder="Label (optional)" aria-label="Milestone ${i+1} label">
+        <button class="danger" data-msdel="${i}" aria-label="Remove milestone ${i+1}">✕</button></div>`).join('')}
+      <button id="b-msadd">+ Add milestone</button>
+      ${D.milestones.length ? `<p class="small mute">Adds up to about ${money(amtSum, 1)}${pctSum ? ' (' + Math.round(pctSum * 10) / 10 + '% by percent)' : ''}.</p>` : ''}`;
+  }
+  if (m === 'hold') body = `<div class="row"><div><label for="pd">Look at it again on <span class="mute small">(optional)</span></label><input type="date" id="pd" value="${esc(D.date)}"></div></div>
+    <p class="small mute">On-hold projects stay out of the monthly forecast and show separately.</p>`;
+  if (m === 'none') body = `<p class="small mute">No plan. The unbilled amount shows as "Not planned".</p>`;
+  const pl = p.plan;
+  return `<div class="methods" role="radiogroup" aria-label="How this project is billed">${METHOD_LABELS.map(o => `<label class="${m===o[0]?'on':''}"><input type="radio" name="method" value="${o[0]}" ${m===o[0]?'checked':''}>${o[1]}</label>`).join('')}</div>
+    ${body}
+    ${m !== 'none' ? `<label for="pn">Notes</label><textarea id="pn" placeholder="e.g. bill after client signs off">${esc(D.notes)}</textarea>` : ''}
+    <div class="row" style="margin-top:12px"><button class="primary" id="b-save">Save plan</button>${pl ? `<span class="small mute" style="flex:1 1 200px">Last changed ${esc(pl.updatedAt)}${pl.updatedBy ? ' by ' + esc(pl.updatedBy) : ''}</span>` : ''}</div>`;
+}
+function readDraft(){
+  const D = S.draft;
+  const v = id => { const e = $(id); return e ? e.value : undefined; };
+  if (v('#pd') !== undefined) D.date = v('#pd');
+  if (v('#pa') !== undefined) D.amount = v('#pa').replace(/[$,\s]/g, '');
+  if (v('#pc') !== undefined) D.count = v('#pc').trim();
+  if (v('#pe') !== undefined) D.every = Number(v('#pe'));
+  if (v('#pn') !== undefined) D.notes = v('#pn');
+  const r = document.querySelector('input[name=amt]:checked'); if (r) D.all = r.value === 'all';
+  $$('[data-ms]').forEach(e => { const x = D.milestones[Number(e.dataset.ms)]; if (x) x[e.dataset.k] = e.dataset.k === 'val' ? e.value.replace(/[$,%\s]/g, '') : e.value; });
+}
+function bindProject(){
+  const b = $('#b-back'); if (b) b.onclick = () => go(S.from || 'projects', { proj: null, draft: null });
+  if (!S.proj) return;
+  $$('input[name=method]').forEach(r => r.onchange = () => {
+    readDraft(); S.draft.method = r.value;
+    if (r.value === 'milestones' && !S.draft.milestones.length) S.draft.milestones = [{ date: '', unit: 'pct', val: '', label: '' }];
+    render();
+  });
+  $$('input[name=amt]').forEach(r => r.onchange = () => { readDraft(); render(); });
+  $$('[data-ms][data-k=unit]').forEach(s => s.onchange = () => { readDraft(); render(); });
+  const add = $('#b-msadd'); if (add) add.onclick = () => { readDraft(); S.draft.milestones.push({ date: '', unit: 'pct', val: '', label: '' }); render(); };
+  $$('[data-msdel]').forEach(x => x.onclick = () => { readDraft(); S.draft.milestones.splice(Number(x.dataset.msdel), 1); render(); });
+  const sv = $('#b-save'); if (sv) sv.onclick = () => {
+    readDraft();
+    const D = S.draft;
+    const plan = { method: D.method, date: D.date, notes: D.notes };
+    if (D.method === 'once') plan.amount = D.all ? '' : D.amount;
+    if (D.method === 'monthly') Object.assign(plan, { every: D.every, count: D.count, amount: D.amount });
+    if (D.method === 'milestones') plan.milestones = D.milestones.map(x => ({ date: x.date, label: x.label, pct: x.unit === 'pct' ? x.val : '', amount: x.unit === 'amt' ? x.val : '' }));
+    run(sv, async () => {
+      S.proj = await call('savePlan', { projectId: S.proj.id, plan });
+      S.draft = draftFrom(S.proj.plan);
+      flash = { text: D.method === 'none' ? 'Plan removed.' : 'Plan saved.', kind: 'ok' };
+      S.data.dash = null;
+      render();
+      call('dashboard').then(d => { S.data.dash = d; }).catch(() => {});
+    });
+  };
+}
+
+// ---------------- settings, users, log (admin) ----------------
+function subnav(){
+  return `<div class="chips">${[['settings','Paymo & sync'],['users','Users'],['activity','Login log']].map(s => `<button data-sub="${s[0]}" class="${S.view===s[0]?'on':''}">${s[1]}</button>`).join('')}</div>`;
+}
+function settingsView(){
+  const s = S.data.settings;
+  if (!s) return subnav() + spinner();
+  const st = s.sync.stats || {};
+  return `${subnav()}<div class="card"><h2>Paymo connection</h2>
+      ${s.key ? `<p style="margin-top:0">Connected${s.sync.company ? ' to <b>' + esc(s.sync.company) + '</b>' : ''} with API key <b>${esc(s.key)}</b>.</p>` : '<div class="msg warn">Not connected yet.</div>'}
+      <p class="small mute">In Paymo, open <b>My Account</b> and generate an API key. It's checked with Paymo before it's saved, and it's never shown here again.</p>
+      <form id="f-key"><div class="row"><div><label for="k">${s.key ? 'Replace' : 'Paymo'} API key</label><input id="k" autocomplete="off" spellcheck="false" placeholder="Paste the API key"></div>
+      <button class="primary" id="b-key">${s.key ? 'Replace key' : 'Connect'}</button></div></form></div>
+    <div class="card"><h2>Sync</h2>
+      <div class="facts"><div><b>Last sync</b>${esc(s.sync.last || 'Not yet')}</div><div><b>Projects</b>${st.projects != null ? st.projects : '–'}</div><div><b>Clients</b>${st.clients != null ? st.clients : '–'}</div><div><b>Took</b>${st.seconds != null ? st.seconds + ' s' : '–'}</div></div>
+      ${st.skippedHours ? `<div class="msg warn">${hrs(st.skippedHours)} of unbilled time is on tasks Paymo didn't return, so it isn't counted.</div>` : ''}
+      ${st.otherCurrency ? `<div class="msg warn">${st.otherCurrency} expense(s) are in another currency and were added as is.</div>` : ''}
+      ${s.sync.error ? `<div class="msg err">${esc(s.sync.error)}</div>` : ''}
+      <div style="margin-top:10px"><button class="primary" id="b-syncnow" ${s.key ? '' : 'disabled'}>Sync now</button></div></div>
+    <div class="card"><h2>Settings</h2><form id="f-set">
+      <div class="row">
+        <div><label for="s-months">Forecast months</label><input id="s-months" type="number" min="3" max="36" value="${s.months}"></div>
+        <div><label for="s-old">Flag unbilled older than (days)</label><input id="s-old" type="number" min="1" value="${s.oldDays}"></div>
+        <div><label for="s-every">Sync with Paymo</label><select id="s-every">${[1,2,4,6,8,12].map(h => `<option value="${h}" ${s.every===h?'selected':''}>Every ${h === 1 ? 'hour' : h + ' hours'}</option>`).join('')}</select></div></div>
+      <div style="margin-top:12px"><button class="primary" id="b-set">Save settings</button></div></form></div>
+    <div class="card"><h2>Recent log</h2>${s.errors.length ? `<div class="scroll"><table><tbody>${s.errors.map(e => `<tr><td style="white-space:nowrap">${esc(e.time)}</td><td>${esc(e.msg)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="mute">Nothing yet.</p>'}</div>`;
+}
+function bindSettings(){
+  const fk = $('#f-key'); if (fk) fk.onsubmit = e => { e.preventDefault(); run($('#b-key'), async () => {
+    const r = await call('saveKey', { key: $('#k').value });
+    S.data.settings = r.settings;
+    flash = { text: 'Connected to Paymo' + (r.company ? ' (' + r.company + ')' : '') + '. Tap Sync now to pull everything in.', kind: 'ok' };
+    render(); }); };
+  const f = $('#f-set'); if (f) f.onsubmit = e => { e.preventDefault(); run($('#b-set'), async () => {
+    S.data.settings = await call('saveSettings', { months: $('#s-months').value, oldDays: $('#s-old').value, every: $('#s-every').value });
+    S.data.dash = null;
+    flash = { text: 'Saved.', kind: 'ok' }; render(); }); };
+}
+function usersView(){
+  const list = S.data.users;
+  const meEmail = S.me.email;
+  const item = u => {
+    const self = u.email === meEmail;
+    const head = `<div class="grow"><b>${esc(u.name || u.email)}</b>${self ? ' <span class="badge b-grn">You</span>' : ''}<div class="small mute">${esc(u.email)}</div>
+      <div class="small mute">${u.status === 'pending' ? 'Asked ' + esc(u.requested) : 'Last login: ' + esc(u.lastLogin || 'never')}${u.devices ? ' · logged in on ' + u.devices + ' device' + (u.devices>1?'s':'') : ''}</div></div>`;
+    if (u.status === 'pending') return `<div class="item">${head}<div class="ctrls"><button class="primary" data-approve="${esc(u.email)}">Approve</button><button class="danger" data-block="${esc(u.email)}">Block</button></div></div>`;
+    const confirming = S.confirm === 'urm:' + u.email;
+    return `<div class="item">${head}<div class="ctrls">
+      <select data-role="${esc(u.email)}" ${self?'disabled':''} aria-label="Role"><option value="user" ${u.role==='user'?'selected':''}>User</option><option value="admin" ${u.role==='admin'?'selected':''}>Admin</option></select>
+      <select data-status="${esc(u.email)}" ${self?'disabled':''} aria-label="Access"><option value="approved" ${u.status==='approved'?'selected':''}>Allowed</option><option value="blocked" ${u.status==='blocked'?'selected':''}>Blocked</option></select>
+      ${u.devices && !self ? `<button data-signout="${esc(u.email)}">Log out everywhere</button>` : ''}
+      ${self ? '' : confirming ? `<button class="danger" data-urm2="${esc(u.email)}">Yes, remove</button><button data-cancel="1">Keep</button>` : `<button class="danger" data-urm="${esc(u.email)}">Remove</button>`}</div></div>`;
+  };
+  const pend = list ? list.filter(u => u.status === 'pending') : [];
+  const rest = list ? list.filter(u => u.status !== 'pending') : [];
+  return `${subnav()}${pend.length ? `<div class="card"><h2>Waiting for approval</h2><div class="list">${pend.map(item).join('')}</div></div>` : ''}
+    <div class="card"><h2>People who can log in</h2>
+      <p class="small mute" style="margin-top:0">Users can see everything and set billing plans. Admins can also connect Paymo, sync, and manage users. A login lasts 90 days on each device and renews while it's used.</p>
+      <div class="list">${list ? rest.map(item).join('') || '<div class="empty">No users yet.</div>' : '<div class="empty"><span class="spin"></span></div>'}</div></div>
+    <div class="card"><h2>Add a person</h2><form id="f-user"><div class="row">
+      <div><label for="u-email">Email</label><input id="u-email" type="email" required></div>
+      <div><label for="u-name">Name</label><input id="u-name"></div>
+      <div style="flex:0 0 130px"><label for="u-role">Role</label><select id="u-role"><option value="user">User</option><option value="admin">Admin</option></select></div></div>
+      <label class="opt"><input type="checkbox" id="u-notify" checked> Email them the link</label>
+      <div style="margin-top:10px"><button class="primary" id="b-user">Add person</button></div></form></div>`;
+}
+function bindUsers(){
+  const upd = (b, args) => run(b, async () => { S.data.users = await call('setUser', args); S.confirm = null; render(); });
+  $$('[data-approve]').forEach(b => b.onclick = () => upd(b, { email: b.dataset.approve, status: 'approved' }));
+  $$('[data-block]').forEach(b => b.onclick = () => upd(b, { email: b.dataset.block, status: 'blocked' }));
+  $$('[data-role]').forEach(s => s.onchange = () => upd(null, { email: s.dataset.role, role: s.value }));
+  $$('[data-status]').forEach(s => s.onchange = () => upd(null, { email: s.dataset.status, status: s.value }));
+  $$('[data-signout]').forEach(b => b.onclick = () => run(b, async () => { S.data.users = await call('signOutUser', { email: b.dataset.signout }); flash = { text: 'Logged out of all devices.', kind: 'ok' }; render(); }));
+  $$('[data-urm]').forEach(b => b.onclick = () => { S.confirm = 'urm:' + b.dataset.urm; render(); });
+  $$('[data-cancel]').forEach(b => b.onclick = () => { S.confirm = null; render(); });
+  $$('[data-urm2]').forEach(b => b.onclick = () => run(b, async () => { S.data.users = await call('removeUser', { email: b.dataset.urm2 }); S.confirm = null; render(); }));
+  const f = $('#f-user'); if (f) f.onsubmit = e => { e.preventDefault(); run($('#b-user'), async () => {
+    S.data.users = await call('addUser', { email: $('#u-email').value, name: $('#u-name').value, role: $('#u-role').value, notify: $('#u-notify').checked });
+    flash = { text: 'Added. They can log in now.', kind: 'ok' }; render(); }); };
+}
+function activityView(){
+  const l = S.data.log;
+  if (!l) return subnav() + spinner();
+  return `${subnav()}<div class="card"><h2>Login log</h2><p class="small mute" style="margin-top:0">Latest first. Shows PINs sent, logins, wrong PINs, access requests and admin changes.</p>
+    ${l.length ? `<div class="list loglist">${l.map(r => `<div class="item"><div class="grow"><b>${esc(r.event)}</b><div class="small mute">${esc(r.email)}${r.device ? ' · ' + esc(r.device) : ''}</div></div><div class="when">${esc(r.time.replace(/^(\w{3} \d+), \d{4}/, '$1'))}</div></div>`).join('')}</div>` : '<div class="empty">Nothing yet.</div>'}</div>`;
+}
+
+// ---------------- start ----------------
+async function start(){
+  if (!S.token) return render();
+  try { S.me = await call('whoami'); render(); load('overview'); }
+  catch(e){ if (!S.me) render(); }
+}
+// refresh numbers every 10 minutes while a list page is open
+setInterval(() => { if (S.me && ['overview','projects','clients','forecast'].includes(S.view) && !S.busy && document.visibilityState === 'visible' && !document.activeElement.matches('input,select,textarea')) load(S.view); }, 600000);
+window.addEventListener('scroll', () => { const b = $('#bar'); if (b) b.classList.toggle('shadow', window.scrollY > 4); }, { passive: true });
+start();
+}
+</script>
+</body>
+</html>

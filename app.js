@@ -1,0 +1,965 @@
+/**
+ * Paymo Unbilled - server code. Loaded at run time by loader.gs (pasted once into Apps Script).
+ * Pulls clients, projects, tasks, users, unbilled time, uninvoiced expenses and invoices from Paymo,
+ * works out what's unbilled for every project and client, and keeps a billing plan (projection) per project.
+ * Data lives in the bound Google Sheet; nobody needs to open it - everything is done on the website.
+ *
+ * Tabs (created by setup): Projects, Clients, Unbilled time, Unbilled items, Projections,
+ *                          Users, Sessions, Login log, Settings, Log
+ * The Projections tab is only ever written by the website. A sync never touches it.
+ */
+var App = (function () {
+  'use strict';
+
+  // ---------- constants ----------
+  var NAME = 'Paymo Unbilled';
+  var TZ = 'America/New_York';
+  var PAYMO = 'https://app.paymoapp.com/api/';
+  var SESSION_DAYS = 90, PIN_MINUTES = 10, PIN_TRIES = 5, PINS_PER_HOUR = 5;
+  var DAY = 86400000;
+  var METHODS = ['once', 'monthly', 'milestones', 'hold'];
+
+  var T = {
+    'Projects': ['Paymo ID', 'Name', 'Client ID', 'Client', 'Active', 'Type', 'Hourly rate', 'Flat price',
+                 'Unbilled hours', 'Unbilled time', 'Unbilled flat', 'Unbilled expenses', 'Unbilled total',
+                 'Oldest unbilled', 'Newest unbilled', 'Note'],
+    'Clients': ['Paymo ID', 'Name', 'Active', 'Unbilled', 'Last invoice date', 'Last invoice #', 'Last invoice total',
+                'Invoiced this year'],
+    'Unbilled time': ['Project ID', 'Task ID', 'Task', 'User', 'Month', 'Hours', 'Rate', 'Amount'],
+    'Unbilled items': ['Kind', 'Project ID', 'Client ID', 'Paymo ID', 'Name', 'Date', 'Amount'],
+    'Projections': ['Project ID', 'Project', 'Method', 'Date', 'Every (months)', 'Count', 'Amount', 'Milestones',
+                    'Notes', 'Updated by', 'Updated at'],
+    'Users': ['Email', 'Name', 'Role', 'Status', 'Last login', 'Requested at', 'Approved by'],
+    'Sessions': ['Token hash', 'Email', 'Created', 'Last seen', 'Expires', 'Device'],
+    'Login log': ['Time', 'Email', 'Event', 'Device'],
+    'Settings': ['Setting', 'Value', 'What it means'],
+    'Log': ['Time', 'Message']
+  };
+  var SETTINGS = [
+    ['Forecast months', 12, 'How many months ahead the forecast shows (3 to 36).'],
+    ['Old after (days)', 60, 'Flag a project when its oldest unbilled work is older than this.'],
+    ['Sync every (hours)', 1, 'How often to pull from Paymo: 1, 2, 4, 6, 8 or 12.']
+  ];
+
+  // ---------- sheet helpers ----------
+  function ss_() {
+    var id = PropertiesService.getScriptProperties().getProperty('SHEET_ID');
+    return id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActive();
+  }
+
+  function sheet_(name) {
+    var ss = ss_(), sh = ss.getSheetByName(name), h = T[name];
+    if (!sh) sh = ss.insertSheet(name);
+    var lastCol = sh.getLastColumn();
+    var cur = lastCol ? sh.getRange(1, 1, 1, lastCol).getValues()[0].slice(0, h.length) : [];
+    if (cur.join('|') !== h.join('|')) {
+      if (sh.getLastRow() <= 1) {
+        sh.clear();
+        sh.getRange(1, 1, 1, h.length).setValues([h]).setFontWeight('bold');
+        sh.setFrozenRows(1);
+      } else if (cur.length < h.length && cur.join('|') === h.slice(0, cur.length).join('|')) {
+        sh.getRange(1, 1, 1, h.length).setValues([h]).setFontWeight('bold');   // new columns added at the end
+      }
+    }
+    return sh;
+  }
+
+  function read_(name) {
+    var sh = sheet_(name), h = T[name], n = sh.getLastRow() - 1;
+    var vals = n > 0 ? sh.getRange(2, 1, n, h.length).getValues() : [];
+    return {
+      sh: sh, h: h,
+      rows: vals.map(function (r, i) {
+        var o = { _row: i + 2 };
+        h.forEach(function (k, j) { o[k] = r[j]; });
+        return o;
+      })
+    };
+  }
+
+  function rowOf_(h, o) { return h.map(function (k) { return o[k] === undefined || o[k] === null ? '' : o[k]; }); }
+  function write_(t, o) { t.sh.getRange(o._row, 1, 1, t.h.length).setValues([rowOf_(t.h, o)]); }
+  function append_(name, o) { var sh = sheet_(name); sh.appendRow(rowOf_(T[name], o)); }
+  function deleteRows_(t, list) {
+    list.map(function (o) { return o._row; }).sort(function (a, b) { return b - a; })
+      .forEach(function (r) { t.sh.deleteRow(r); });
+  }
+  function trim_(name, max) {
+    var sh = sheet_(name), extra = sh.getLastRow() - 1 - max;
+    if (extra > 0) sh.deleteRows(2, extra);
+  }
+  /** Replace everything under the header row with these objects (one write). */
+  function replace_(name, list) {
+    var sh = sheet_(name), h = T[name], old = sh.getLastRow() - 1;
+    if (old > 0) sh.getRange(2, 1, old, h.length).clearContent();
+    if (list.length) sh.getRange(2, 1, list.length, h.length).setValues(list.map(function (o) { return rowOf_(h, o); }));
+  }
+
+  // ---------- small utils ----------
+  function norm_(e) { return String(e || '').trim().toLowerCase(); }
+  function validEmail_(e) { return e.length < 200 && /^[^\s@,;<>]+@[^\s@,;<>]+\.[a-z]{2,}$/i.test(e); }
+  function clean_(s, max) {                       // user text -> safe cell text
+    s = String(s == null ? '' : s).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max || 120);
+    return /^[=+\-@]/.test(s) ? "'" + s : s;
+  }
+  function hash_(s) {
+    return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8));
+  }
+  function fmt_(d) {
+    if (!d) return '';
+    d = d instanceof Date ? d : new Date(d);
+    if (isNaN(d.getTime())) return '';
+    return Utilities.formatDate(d, TZ, 'MMM d, yyyy h:mm a');
+  }
+  /** Any date-ish cell -> 'yyyy-MM-dd' ('' if empty). Sheets turns typed dates into Date objects. */
+  function dstr_(v) {
+    if (v === '' || v === null || v === undefined) return '';
+    if (v instanceof Date) return isNaN(v.getTime()) ? '' : Utilities.formatDate(v, TZ, 'yyyy-MM-dd');
+    var s = String(v).trim();
+    return /^\d{4}-\d{2}(-\d{2})?/.test(s) ? s.slice(0, 10) : '';
+  }
+  function mstr_(v) { return dstr_(v).slice(0, 7); }
+  function today_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'); }
+  function bool_(v) { return v === true || String(v).toUpperCase() === 'TRUE'; }
+  function n_(v) { var n = Number(v); return isNaN(n) ? 0 : n; }
+  function money_(n) { return Math.round(n_(n) * 100) / 100; }
+  function num_(v) {                              // Paymo "not set" -> null
+    if (v === null || v === undefined || v === '') return null;
+    var n = Number(v);
+    return isNaN(n) ? null : n;
+  }
+  function cache_() { return CacheService.getScriptCache(); }
+  function props_() { return PropertiesService.getScriptProperties(); }
+  function appUrl_() {
+    var u = props_().getProperty('SITE_URL');
+    if (u) return u;
+    try { return ScriptApp.getService().getUrl() || ''; } catch (e) { return ''; }
+  }
+  function withLock_(fn) {
+    var lock = LockService.getScriptLock();
+    lock.waitLock(20000);
+    try { return fn(); } finally { lock.releaseLock(); }
+  }
+  function securePin_() {
+    var b = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.getUuid() + Date.now());
+    var n = (((b[0] & 255) << 16) | ((b[1] & 255) << 8) | (b[2] & 255)) % 1000000;
+    return ('000000' + n).slice(-6);
+  }
+  function addMonths_(ymd, k) {                   // '2026-01-31' + 1 -> '2026-02-28'
+    var y = Number(ymd.slice(0, 4)), m = Number(ymd.slice(5, 7)) - 1 + k, d = Number(ymd.slice(8, 10));
+    y += Math.floor(m / 12); m = ((m % 12) + 12) % 12;
+    var last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+    return y + '-' + ('0' + (m + 1)).slice(-2) + '-' + ('0' + Math.min(d, last)).slice(-2);
+  }
+  function monthList_(first, n) {
+    var out = [];
+    for (var i = 0; i < n; i++) out.push(addMonths_(first + '-01', i).slice(0, 7));
+    return out;
+  }
+
+  function logError(msg) {
+    try { append_('Log', { 'Time': new Date(), 'Message': String(msg).slice(0, 1000) }); trim_('Log', 500); } catch (e) {}
+  }
+  function logLogin_(email, event, device) {
+    append_('Login log', { 'Time': new Date(), 'Email': email, 'Event': event, 'Device': clean_(device, 120) });
+    trim_('Login log', 3000);
+  }
+  function mail_(to, subject, body) {
+    if (!to || (Array.isArray(to) && !to.length)) return;
+    MailApp.sendEmail({ to: Array.isArray(to) ? to.join(',') : to, subject: subject, body: body, name: NAME });
+  }
+
+  // ---------- users & sessions ----------
+  function findUser_(email) {
+    var t = read_('Users'), u = null;
+    t.rows.forEach(function (r) { if (norm_(r.Email) === email) u = r; });
+    return { t: t, u: u };
+  }
+  function adminEmails_() {
+    return read_('Users').rows.filter(function (r) { return r.Role === 'admin' && r.Status === 'approved'; })
+      .map(function (r) { return norm_(r.Email); });
+  }
+  function me_(u) { return { email: norm_(u.Email), name: String(u.Name || ''), role: u.Role }; }
+
+  function authErr_() { return new Error('AUTH: Please log in again.'); }
+
+  function auth_(token, needAdmin) {
+    if (!token || String(token).length < 40) throw authErr_();
+    var h = hash_(String(token)), key = 'ses:' + h, email = cache_().get(key);
+    if (!email) {
+      var t = read_('Sessions'), s = null;
+      t.rows.forEach(function (r) { if (r['Token hash'] === h) s = r; });
+      if (!s || new Date(s.Expires).getTime() < Date.now()) throw authErr_();
+      email = norm_(s.Email);
+      s['Last seen'] = new Date();
+      s.Expires = new Date(Date.now() + SESSION_DAYS * DAY);       // stays logged in while used
+      write_(t, s);
+      cache_().put(key, email, 1800);
+    }
+    var u = findUser_(email).u;
+    if (!u || u.Status !== 'approved') { cache_().remove(key); throw authErr_(); }
+    if (needAdmin && u.Role !== 'admin') throw new Error('Only admins can do that.');
+    return u;
+  }
+
+  function revokeSessions_(email) {
+    var t = read_('Sessions');
+    var mine = t.rows.filter(function (r) { return norm_(r.Email) === email; });
+    mine.forEach(function (r) { cache_().remove('ses:' + r['Token hash']); });
+    deleteRows_(t, mine);
+    return mine.length;
+  }
+
+  function requestPin(a) {
+    var email = norm_(a.email);
+    if (!validEmail_(email)) throw new Error('Enter a valid email address.');
+    return withLock_(function () {
+      var f = findUser_(email), u = f.u;
+      if (!u) {
+        var name = clean_(a.name, 80);
+        append_('Users', { 'Email': email, 'Name': name, 'Role': 'user', 'Status': 'pending', 'Requested at': new Date() });
+        logLogin_(email, 'Requested access', a.device);
+        mail_(adminEmails_(), NAME + ': ' + (name || email) + ' asked for access',
+          (name ? name + '\n' : '') + email + ' asked to use ' + NAME + '.\n\nApprove or block them on the Users page:\n' + appUrl_());
+        return { state: 'pending' };
+      }
+      if (u.Status === 'blocked') return { state: 'blocked' };
+      if (u.Status !== 'approved') return { state: 'pending' };
+
+      var c = cache_();
+      if (c.get('pinrl:' + email)) throw new Error('A PIN was just sent. Check your email, or wait a minute to ask for another.');
+      var hr = Number(c.get('pinhr:' + email) || 0);
+      if (hr >= PINS_PER_HOUR) throw new Error('Too many PINs asked for. Try again in an hour.');
+      var pin = securePin_();
+      c.put('pin:' + email, JSON.stringify({ h: hash_(pin + '|' + email), tries: 0 }), PIN_MINUTES * 60);
+      c.put('pinrl:' + email, '1', 60);
+      c.put('pinhr:' + email, String(hr + 1), 3600);
+      mail_(email, 'Your ' + NAME + ' PIN: ' + pin,
+        'Your ' + NAME + ' PIN is ' + pin + '\n\nIt works for ' + PIN_MINUTES + ' minutes. If you did not ask for it, you can ignore this email.');
+      logLogin_(email, 'PIN sent', a.device);
+      return { state: 'sent' };
+    });
+  }
+
+  function verifyPin(a) {
+    var email = norm_(a.email), pin = String(a.pin || '').replace(/\D/g, '');
+    return withLock_(function () {
+      var c = cache_(), key = 'pin:' + email, raw = c.get(key);
+      if (!raw) throw new Error('That PIN has expired. Ask for a new one.');
+      var p = JSON.parse(raw);
+      if (hash_(pin + '|' + email) !== p.h) {
+        p.tries++;
+        logLogin_(email, 'Wrong PIN', a.device);
+        if (p.tries >= PIN_TRIES) { c.remove(key); throw new Error('Too many wrong tries. Ask for a new PIN.'); }
+        c.put(key, JSON.stringify(p), PIN_MINUTES * 60);
+        throw new Error('Wrong PIN. ' + (PIN_TRIES - p.tries) + ' tries left.');
+      }
+      c.remove(key);
+      var f = findUser_(email);
+      if (!f.u || f.u.Status !== 'approved') throw new Error('Your access is not approved.');
+      var token = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
+      var now = new Date();
+      append_('Sessions', { 'Token hash': hash_(token), 'Email': email, 'Created': now, 'Last seen': now,
+                            'Expires': new Date(now.getTime() + SESSION_DAYS * DAY), 'Device': clean_(a.device, 120) });
+      f.u['Last login'] = now;
+      write_(f.t, f.u);
+      logLogin_(email, 'Logged in', a.device);
+      return { token: token, me: me_(f.u) };
+    });
+  }
+
+  function logout(a) {
+    var h = hash_(String(a.token)), t = read_('Sessions');
+    var mine = t.rows.filter(function (r) { return r['Token hash'] === h; });
+    cache_().remove('ses:' + h);
+    deleteRows_(t, mine);
+    return true;
+  }
+
+  function whoami(a, u) { return me_(u); }
+
+  // ---------- users (admin) ----------
+  function listUsers() {
+    var counts = {};
+    read_('Sessions').rows.forEach(function (r) {
+      if (new Date(r.Expires).getTime() > Date.now()) counts[norm_(r.Email)] = (counts[norm_(r.Email)] || 0) + 1;
+    });
+    var order = { pending: 0, approved: 1, blocked: 2 };
+    return read_('Users').rows.map(function (r) {
+      var e = norm_(r.Email);
+      return { email: e, name: String(r.Name || ''), role: r.Role || 'user', status: r.Status || 'pending',
+               lastLogin: fmt_(r['Last login']), requested: fmt_(r['Requested at']),
+               approvedBy: String(r['Approved by'] || ''), devices: counts[e] || 0 };
+    }).sort(function (a, b) { return (order[a.status] - order[b.status]) || a.email.localeCompare(b.email); });
+  }
+
+  function welcome_(email) {
+    mail_(email, 'You now have access to ' + NAME,
+      'You can sign in to ' + NAME + ' here:\n' + appUrl_() + '\n\nSign in with this email address. A PIN will be emailed to you.');
+  }
+
+  function addUser(a, me) {
+    var email = norm_(a.email);
+    if (!validEmail_(email)) throw new Error('Enter a valid email address.');
+    var role = a.role === 'admin' ? 'admin' : 'user';
+    withLock_(function () {
+      var f = findUser_(email);
+      if (f.u) throw new Error('That email is already on the list.');
+      append_('Users', { 'Email': email, 'Name': clean_(a.name, 80), 'Role': role, 'Status': 'approved',
+                         'Requested at': new Date(), 'Approved by': norm_(me.Email) });
+    });
+    if (a.notify) welcome_(email);
+    return listUsers();
+  }
+
+  function setUser(a, me) {
+    var email = norm_(a.email), self = email === norm_(me.Email);
+    var f = findUser_(email);
+    if (!f.u) throw new Error('User not found.');
+    var was = f.u.Status;
+    if (a.status) {
+      if (['approved', 'pending', 'blocked'].indexOf(a.status) < 0) throw new Error('Bad status.');
+      if (self && a.status !== 'approved') throw new Error("You can't block yourself.");
+      f.u.Status = a.status;
+      if (a.status === 'approved' && was !== 'approved') f.u['Approved by'] = norm_(me.Email);
+    }
+    if (a.role) {
+      if (['admin', 'user'].indexOf(a.role) < 0) throw new Error('Bad role.');
+      if (self && a.role !== 'admin') throw new Error("You can't remove your own admin rights.");
+      f.u.Role = a.role;
+    }
+    if (a.name !== undefined) f.u.Name = clean_(a.name, 80);
+    write_(f.t, f.u);
+    if (f.u.Status === 'blocked') revokeSessions_(email);
+    if (a.status === 'approved' && was !== 'approved') {
+      welcome_(email);
+      logLogin_(email, 'Approved by ' + norm_(me.Email), '');
+    }
+    if (a.status === 'blocked' && was !== 'blocked') logLogin_(email, 'Blocked by ' + norm_(me.Email), '');
+    return listUsers();
+  }
+
+  function removeUser(a, me) {
+    var email = norm_(a.email);
+    if (email === norm_(me.Email)) throw new Error("You can't remove yourself.");
+    var f = findUser_(email);
+    if (f.u) deleteRows_(f.t, [f.u]);
+    revokeSessions_(email);
+    logLogin_(email, 'Removed by ' + norm_(me.Email), '');
+    return listUsers();
+  }
+
+  function signOutUser(a, me) {
+    var n = revokeSessions_(norm_(a.email));
+    logLogin_(norm_(a.email), 'Signed out of ' + n + ' device(s) by ' + norm_(me.Email), '');
+    return listUsers();
+  }
+
+  function listLoginLog() {
+    var rows = read_('Login log').rows.slice(-300).reverse();
+    return rows.map(function (r) { return { time: fmt_(r.Time), email: String(r.Email || ''), event: String(r.Event || ''), device: String(r.Device || '') }; });
+  }
+
+  // ---------- Paymo API ----------
+  function paymoKey_() {
+    var k = props_().getProperty('PAYMO_KEY');
+    if (!k) throw new Error('Add your Paymo API key on the Settings page first.');
+    return k;
+  }
+
+  /** GET one Paymo list. Waits and retries when Paymo says "too many requests" (429). */
+  function paymoGet_(path, params, key) {
+    var qs = Object.keys(params || {}).map(function (k) { return k + '=' + encodeURIComponent(params[k]); }).join('&');
+    var url = PAYMO + path + (qs ? '?' + qs : '');
+    var opts = { muteHttpExceptions: true,
+                 headers: { Authorization: 'Basic ' + Utilities.base64Encode((key || paymoKey_()) + ':x'), Accept: 'application/json' } };
+    for (var attempt = 0; attempt < 5; attempt++) {
+      var r = UrlFetchApp.fetch(url, opts), code = r.getResponseCode();
+      if (code === 200) return JSON.parse(r.getContentText());
+      if (code === 401 || code === 403) throw new Error('Paymo did not accept the API key (error ' + code + '). Check it on the Settings page.');
+      if (code === 429 || code >= 500) {
+        var hd = (r.getHeaders && r.getHeaders()) || {};
+        var wait = Number(hd['Retry-After'] || hd['retry-after'] || 0) || (code === 429 ? 10 : 3);
+        Utilities.sleep(Math.min(Math.max(wait, 1), 40) * 1000);
+        continue;
+      }
+      throw new Error('Paymo error ' + code + ' on ' + path + ': ' + String(r.getContentText()).slice(0, 200));
+    }
+    throw new Error('Paymo kept refusing (' + path + '). It will try again on the next sync.');
+  }
+  function list_(path, key, params) {
+    var j = paymoGet_(path, params, key), out = j[path.split('/')[0]];
+    return Array.isArray(out) ? out : [];
+  }
+  /** Tries each set of params in turn (narrowest first). Bad-key errors stop right away. */
+  function listTry_(path, key, tries) {
+    var last;
+    for (var i = 0; i < tries.length; i++) {
+      try { return list_(path, key, tries[i]); }
+      catch (e) { if (/API key/.test(e.message)) throw e; last = e; }
+    }
+    throw last;
+  }
+
+  /** Hourly rate for one time entry, following the project's hourly_billing_mode. */
+  function rateFor_(project, task, user, companyRate) {
+    var u = num_(user && user.price_per_hour), t = num_(task && task.price_per_hour),
+        p = num_(project.price_per_hour), c = num_(companyRate);
+    var mode = project.hourly_billing_mode;
+    var order = mode === 'task' ? [t, u, p, c] : mode === 'project' ? [p, u, t, c] : mode === 'company' ? [c, u, t, p] : [u, t, p, c];
+    for (var i = 0; i < order.length; i++) if (order[i] !== null) return order[i];
+    return 0;
+  }
+
+  function entryHours_(e) {
+    var secs = num_(e.duration);
+    if (secs === null && e.start_time && e.end_time) secs = (Date.parse(e.end_time) - Date.parse(e.start_time)) / 1000;
+    return secs > 0 ? secs / 3600 : 0;
+  }
+  function entryDay_(e) {
+    if (e.date) return String(e.date).slice(0, 10);
+    if (e.start_time) return Utilities.formatDate(new Date(e.start_time), TZ, 'yyyy-MM-dd');
+    return '';
+  }
+
+  /**
+   * Pure calculation: Paymo data in, sheet rows out. Kept separate so it can be tested without Paymo.
+   * d = { company, clients, projects, tasks, users, entries, expenses, invoices }
+   */
+  function compute_(d, today) {
+    var year = today.slice(0, 4);
+    var companyRate = d.company && d.company.default_price_per_hour;
+    var clientById = {}, projById = {}, taskById = {}, userById = {};
+    d.clients.forEach(function (c) { clientById[c.id] = c; });
+    d.projects.forEach(function (p) { projById[p.id] = p; });
+    d.tasks.forEach(function (t) { taskById[t.id] = t; });
+    d.users.forEach(function (u) { userById[u.id] = u; });
+
+    var P = {};                                   // project id -> summary
+    function proj_(id) {
+      if (P[id]) return P[id];
+      var p = projById[id];
+      if (!p) return null;
+      var type = !p.billable ? 'Non-billable' : p.flat_billing ? 'Flat rate' : 'Hourly';
+      P[id] = { 'Paymo ID': p.id, 'Name': p.name || ('Project ' + p.id), 'Client ID': p.client_id || '',
+                'Client': (clientById[p.client_id] || {}).name || (p.client_id ? 'Client ' + p.client_id : 'No client'),
+                'Active': p.active !== false, 'Type': type,
+                'Hourly rate': type === 'Hourly' ? (num_(p.price_per_hour) === null ? '' : num_(p.price_per_hour)) : '',
+                'Flat price': type === 'Flat rate' ? n_(p.price) : '',
+                'Unbilled hours': 0, 'Unbilled time': 0, 'Unbilled flat': 0, 'Unbilled expenses': 0, 'Unbilled total': 0,
+                'Oldest unbilled': '', 'Newest unbilled': '', 'Note': '' };
+      return P[id];
+    }
+    function seen_(s, day) {
+      if (!day) return;
+      if (!s['Oldest unbilled'] || day < s['Oldest unbilled']) s['Oldest unbilled'] = day;
+      if (!s['Newest unbilled'] || day > s['Newest unbilled']) s['Newest unbilled'] = day;
+    }
+    // every billable project gets a row, even with nothing unbilled
+    d.projects.forEach(function (p) { if (p.billable) proj_(p.id); });
+
+    // time: unbilled entries on billable, time-based tasks of hourly projects
+    var time = {}, skipped = { hours: 0, noTask: 0 };
+    d.entries.forEach(function (e) {
+      if (e.billed) return;
+      var p = projById[e.project_id];
+      if (!p || !p.billable || p.flat_billing) return;
+      var t = taskById[e.task_id];
+      var hrs = entryHours_(e);
+      if (!hrs) return;
+      if (!t) { skipped.noTask += hrs; return; }
+      if (!t.billable || t.flat_billing) return;
+      var rate = rateFor_(p, t, userById[e.user_id], companyRate);
+      var day = entryDay_(e), s = proj_(p.id);
+      var user = userById[e.user_id] ? userById[e.user_id].name : (e.user_id ? 'User ' + e.user_id : '');
+      var k = [p.id, t.id, e.user_id, day.slice(0, 7), rate].join('|');
+      if (!time[k]) time[k] = { 'Project ID': p.id, 'Task ID': t.id, 'Task': t.name || '', 'User': user, 'Month': day.slice(0, 7), 'Hours': 0, 'Rate': rate, 'Amount': 0 };
+      time[k].Hours += hrs;
+      time[k].Amount += hrs * rate;
+      s['Unbilled hours'] += hrs;
+      s['Unbilled time'] += hrs * rate;
+      if (!rate) s.Note = 'Some time has no hourly rate set in Paymo.';
+      seen_(s, day);
+    });
+
+    var items = [];
+    // flat-rate projects not invoiced yet
+    d.projects.forEach(function (p) {
+      if (!p.billable || !p.flat_billing || p.invoiced) return;
+      var amt = n_(p.price);
+      if (!amt) return;
+      var s = proj_(p.id);
+      s['Unbilled flat'] += amt;
+      items.push({ 'Kind': 'Flat project', 'Project ID': p.id, 'Client ID': p.client_id || '', 'Paymo ID': p.id,
+                   'Name': p.name || '', 'Date': String(p.created_on || '').slice(0, 10), 'Amount': amt });
+      seen_(s, String(p.created_on || '').slice(0, 10));
+    });
+    // flat-rate tasks inside hourly projects, not invoiced yet
+    d.tasks.forEach(function (t) {
+      var p = projById[t.project_id];
+      if (!p || !p.billable || p.flat_billing || !t.billable || !t.flat_billing || t.invoiced) return;
+      var amt = n_(t.estimated_price);
+      if (!amt) return;
+      var s = proj_(p.id);
+      s['Unbilled flat'] += amt;
+      items.push({ 'Kind': 'Flat task', 'Project ID': p.id, 'Client ID': p.client_id || '', 'Paymo ID': t.id,
+                   'Name': t.name || '', 'Date': String(t.created_on || '').slice(0, 10), 'Amount': amt });
+      seen_(s, String(t.created_on || '').slice(0, 10));
+    });
+    // expenses not invoiced yet
+    var currency = (d.company && d.company.default_currency) || 'USD', otherCur = 0;
+    d.expenses.forEach(function (x) {
+      if (x.invoiced) return;
+      var amt = n_(x.amount);
+      if (!amt) return;
+      if (x.currency && x.currency !== currency) otherCur++;
+      var s = x.project_id ? proj_(x.project_id) : null;
+      if (s) { s['Unbilled expenses'] += amt; seen_(s, String(x.date || '').slice(0, 10)); }
+      items.push({ 'Kind': 'Expense', 'Project ID': x.project_id || '', 'Client ID': x.client_id || (projById[x.project_id] || {}).client_id || '',
+                   'Paymo ID': x.id, 'Name': x.notes || 'Expense', 'Date': String(x.date || '').slice(0, 10), 'Amount': amt });
+    });
+
+    var projects = Object.keys(P).map(function (id) {
+      var s = P[id];
+      s['Unbilled hours'] = Math.round(s['Unbilled hours'] * 100) / 100;
+      ['Unbilled time', 'Unbilled flat', 'Unbilled expenses'].forEach(function (k) { s[k] = money_(s[k]); });
+      s['Unbilled total'] = money_(s['Unbilled time'] + s['Unbilled flat'] + s['Unbilled expenses']);
+      return s;
+    }).sort(function (a, b) { return b['Unbilled total'] - a['Unbilled total'] || String(a.Name).localeCompare(String(b.Name)); });
+
+    // clients: unbilled + last invoice
+    var C = {};
+    d.clients.forEach(function (c) {
+      C[c.id] = { 'Paymo ID': c.id, 'Name': c.name || ('Client ' + c.id), 'Active': c.active !== false, 'Unbilled': 0,
+                  'Last invoice date': '', 'Last invoice #': '', 'Last invoice total': '', 'Invoiced this year': 0 };
+    });
+    projects.forEach(function (p) { if (C[p['Client ID']]) C[p['Client ID']].Unbilled += p['Unbilled total']; });
+    items.forEach(function (it) {             // expenses with a client but no project
+      if (!it['Project ID'] && C[it['Client ID']]) C[it['Client ID']].Unbilled += it.Amount;
+    });
+    d.invoices.forEach(function (inv) {
+      var c = C[inv.client_id];
+      if (!c || inv.status === 'void') return;
+      var day = String(inv.date || '').slice(0, 10);
+      if (day.slice(0, 4) === year) c['Invoiced this year'] += n_(inv.total);
+      if (!c['Last invoice date'] || day > c['Last invoice date']) {
+        c['Last invoice date'] = day; c['Last invoice #'] = String(inv.number || ''); c['Last invoice total'] = money_(inv.total);
+      }
+    });
+    var clients = Object.keys(C).map(function (id) {
+      var c = C[id];
+      c.Unbilled = money_(c.Unbilled); c['Invoiced this year'] = money_(c['Invoiced this year']);
+      return c;
+    }).sort(function (a, b) { return b.Unbilled - a.Unbilled || String(a.Name).localeCompare(String(b.Name)); });
+
+    var timeRows = Object.keys(time).map(function (k) {
+      var r = time[k]; r.Hours = Math.round(r.Hours * 100) / 100; r.Amount = money_(r.Amount); return r;
+    });
+    return { projects: projects, clients: clients, time: timeRows, items: items,
+             stats: { currency: currency, skippedHours: Math.round(skipped.noTask * 100) / 100, otherCurrency: otherCur,
+                      entries: d.entries.length } };
+  }
+
+  /** Pull everything from Paymo and rewrite the synced tabs. */
+  function sync_() {
+    var key = paymoKey_(), started = Date.now();
+    var company = (paymoGet_('company', {}, key) || {}).company || {};
+    var clients = list_('clients', key);
+    var projects = list_('projects', key);
+    var users = list_('users', key);
+    var tasks = listTry_('tasks', key, [{ where: 'billable=true' }, {}]);
+    var expenses = listTry_('expenses', key, [{ where: 'invoiced=false' }, {}]);
+    var since = (Number(today_().slice(0, 4)) - 2) + '-01-01';
+    var invoices = [];
+    try { invoices = listTry_('invoices', key, [{ where: 'date>=' + since }, {}]); }
+    catch (e) { if (/API key/.test(e.message)) throw e; logError('Could not read invoices (last-invoice dates skipped): ' + e.message); }
+
+    // unbilled time: one request per client that has hourly billable projects
+    var hourly = projects.filter(function (p) { return p.billable && !p.flat_billing; });
+    var clientIds = {}, noClient = [];
+    hourly.forEach(function (p) { if (p.client_id) clientIds[p.client_id] = 1; else noClient.push(p.id); });
+    var entries = [];
+    Object.keys(clientIds).forEach(function (cid) {
+      entries = entries.concat(listTry_('entries', key, [{ where: 'client_id=' + cid + ' and billed=false' }, { where: 'client_id=' + cid }]));
+    });
+    noClient.forEach(function (pid) {
+      entries = entries.concat(listTry_('entries', key, [{ where: 'project_id=' + pid + ' and billed=false' }, { where: 'project_id=' + pid }]));
+    });
+
+    // tasks Paymo left out of the list (e.g. on archived projects): ask for them by id
+    var have = {};
+    tasks.forEach(function (t) { have[t.id] = 1; });
+    var missing = {};
+    var hourlyIds = {};
+    hourly.forEach(function (p) { hourlyIds[p.id] = 1; });
+    entries.forEach(function (e) { if (!e.billed && e.task_id && hourlyIds[e.project_id] && !have[e.task_id]) missing[e.task_id] = 1; });
+    var ids = Object.keys(missing);
+    for (var i = 0; i < ids.length; i += 100) {
+      listTry_('tasks', key, [{ where: 'id in (' + ids.slice(i, i + 100).join(',') + ')' }]).forEach(function (t) { if (!have[t.id]) { tasks.push(t); have[t.id] = 1; } });
+    }
+
+    var r = compute_({ company: company, clients: clients, projects: projects, tasks: tasks, users: users,
+                       entries: entries, expenses: expenses, invoices: invoices }, today_());
+    replace_('Projects', r.projects);
+    replace_('Clients', r.clients);
+    replace_('Unbilled time', r.time);
+    replace_('Unbilled items', r.items);
+
+    var stats = r.stats;
+    stats.projects = r.projects.length; stats.clients = r.clients.length; stats.seconds = Math.round((Date.now() - started) / 1000);
+    var p = props_();
+    p.setProperty('LAST_SYNC', String(Date.now()));
+    p.setProperty('LAST_SYNC_STATS', JSON.stringify(stats));
+    p.setProperty('COMPANY', String(company.name || ''));
+    p.deleteProperty('LAST_ERROR');
+    return stats;
+  }
+
+  /** Runs from the timer. Skips quietly if a sync is already running or it's not time yet. */
+  function syncPaymo(force) {
+    var p = props_();
+    if (!p.getProperty('PAYMO_KEY')) { if (force === true) paymoKey_(); return 'No Paymo API key yet.'; }
+    if (force !== true) {
+      var every = settings_().every, last = Number(p.getProperty('LAST_SYNC') || 0);
+      if (Date.now() - last < every * 3600000 - 5 * 60000) return 'Not time yet.';
+    }
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(5000)) return 'A sync is already running.';
+    try {
+      var s = sync_();
+      cache_().remove('dash');
+      return s;
+    } catch (e) {
+      var m = String(e && e.message || e);
+      p.setProperty('LAST_ERROR', fmt_(new Date()) + ': ' + m);
+      logError('Sync failed: ' + m);
+      if (force === true) throw e;
+      return 'Sync failed: ' + m;
+    } finally { lock.releaseLock(); }
+  }
+
+  // ---------- settings (admin) ----------
+  function settings_() {
+    var map = {};
+    read_('Settings').rows.forEach(function (r) { map[r.Setting] = r.Value; });
+    var every = Number(map['Sync every (hours)']) || 1;
+    return { months: Math.min(36, Math.max(3, Number(map['Forecast months']) || 12)),
+             oldDays: Number(map['Old after (days)']) || 60,
+             every: [1, 2, 4, 6, 8, 12].indexOf(every) >= 0 ? every : 1 };
+  }
+  function syncInfo_() {
+    var p = props_(), last = Number(p.getProperty('LAST_SYNC') || 0), stats = {};
+    try { stats = JSON.parse(p.getProperty('LAST_SYNC_STATS') || '{}'); } catch (e) {}
+    return { last: last ? fmt_(new Date(last)) : '', lastMs: last, stats: stats, error: p.getProperty('LAST_ERROR') || '',
+             company: p.getProperty('COMPANY') || '', hasKey: !!p.getProperty('PAYMO_KEY') };
+  }
+  function getSettings() {
+    var s = settings_(), p = props_(), k = p.getProperty('PAYMO_KEY') || '';
+    return { months: s.months, oldDays: s.oldDays, every: s.every, key: k ? '••••' + k.slice(-4) : '',
+             sync: syncInfo_(), siteUrl: appUrl_(),
+             errors: read_('Log').rows.slice(-20).reverse().map(function (r) { return { time: fmt_(r.Time), msg: String(r.Message || '') }; }) };
+  }
+  function saveSettings(a) {
+    var v = { 'Forecast months': [a.months, 3, 36], 'Old after (days)': [a.oldDays, 1, 3650], 'Sync every (hours)': [a.every, 1, 12] };
+    Object.keys(v).forEach(function (k) {
+      var n = Number(v[k][0]);
+      if (isNaN(n) || n < v[k][1] || n > v[k][2]) throw new Error(k + ' must be between ' + v[k][1] + ' and ' + v[k][2] + '.');
+    });
+    if ([1, 2, 4, 6, 8, 12].indexOf(Number(a.every)) < 0) throw new Error('Sync every (hours) must be 1, 2, 4, 6, 8 or 12.');
+    var t = read_('Settings');
+    t.rows.forEach(function (r) { if (v[r.Setting]) { r.Value = Number(v[r.Setting][0]); write_(t, r); } });
+    cache_().remove('dash');
+    return getSettings();
+  }
+  /** Checks the key with Paymo before saving it. */
+  function saveKey(a, me) {
+    var k = String(a.key || '').trim();
+    if (k.length < 10 || /\s/.test(k)) throw new Error('That does not look like a Paymo API key.');
+    var co = (paymoGet_('company', {}, k) || {}).company || {};
+    props_().setProperty('PAYMO_KEY', k);
+    props_().setProperty('COMPANY', String(co.name || ''));
+    logError('Paymo API key changed by ' + norm_(me.Email) + ' (company: ' + (co.name || '?') + ').');
+    return { company: co.name || '', settings: getSettings() };
+  }
+  function syncNow() {
+    var s = syncPaymo(true);
+    return { stats: s, settings: getSettings() };
+  }
+
+  // ---------- projections (billing plans) ----------
+  function readPlans_() {
+    var out = {};
+    read_('Projections').rows.forEach(function (r) {
+      var id = String(r['Project ID']);
+      if (!id || METHODS.indexOf(String(r.Method)) < 0) return;
+      var ms = [];
+      try { ms = JSON.parse(String(r.Milestones || '[]')) || []; } catch (e) {}
+      out[id] = { method: String(r.Method || ''), date: dstr_(r.Date), every: Number(r['Every (months)']) || 1,
+                  count: r.Count === '' ? null : Number(r.Count) || null,
+                  amount: r.Amount === '' || r.Amount === null ? null : Number(r.Amount),
+                  milestones: Array.isArray(ms) ? ms : [], notes: String(r.Notes || ''),
+                  updatedBy: String(r['Updated by'] || ''), updatedAt: fmt_(r['Updated at']) };
+    });
+    return out;
+  }
+
+  function cleanPlan_(a) {
+    var m = String(a.method || '');
+    if (m === 'none') return null;
+    if (METHODS.indexOf(m) < 0) throw new Error('Pick how this project will be billed.');
+    var date = dstr_(a.date), amount = a.amount === '' || a.amount === null || a.amount === undefined ? null : Number(a.amount);
+    if (amount !== null && (isNaN(amount) || amount < 0 || amount > 1e9)) throw new Error('Type the amount as a number.');
+    var p = { method: m, date: '', every: 1, count: null, amount: null, milestones: [], notes: clean_(a.notes, 500) };
+    if (m === 'once') {
+      if (!date) throw new Error('Pick the date you expect to bill.');
+      p.date = date; p.amount = amount;
+    } else if (m === 'monthly') {
+      if (!date) throw new Error('Pick the date of the first bill.');
+      var every = Number(a.every) || 1, count = a.count === '' || a.count == null ? null : Number(a.count);
+      if ([1, 2, 3, 4, 6, 12].indexOf(every) < 0) throw new Error('Pick how often to bill.');
+      if (count !== null && (!(count >= 1) || count > 120 || Math.floor(count) !== count)) throw new Error('Number of bills must be a whole number from 1 to 120.');
+      if (amount === null && count === null) throw new Error('Type an amount per bill, or how many bills to split the unbilled into.');
+      p.date = date; p.every = every; p.count = count; p.amount = amount;
+    } else if (m === 'milestones') {
+      var list = Array.isArray(a.milestones) ? a.milestones : [];
+      if (!list.length) throw new Error('Add at least one milestone.');
+      if (list.length > 24) throw new Error('Up to 24 milestones.');
+      p.milestones = list.map(function (x, i) {
+        var d = dstr_(x.date), pct = x.pct === '' || x.pct == null ? null : Number(x.pct), amt = x.amount === '' || x.amount == null ? null : Number(x.amount);
+        if (!d) throw new Error('Milestone ' + (i + 1) + ' needs a date.');
+        if (pct !== null && (isNaN(pct) || pct <= 0 || pct > 100)) throw new Error('Milestone ' + (i + 1) + ': percent must be between 1 and 100.');
+        if (pct === null && (amt === null || isNaN(amt) || amt <= 0)) throw new Error('Milestone ' + (i + 1) + ' needs an amount or a percent.');
+        return { date: d, pct: pct, amount: pct === null ? money_(amt) : null, label: clean_(x.label, 60) };
+      }).sort(function (x, y) { return x.date < y.date ? -1 : 1; });
+      var totalPct = p.milestones.reduce(function (s, x) { return s + (x.pct || 0); }, 0);
+      if (totalPct > 100.001) throw new Error('The percents add up to more than 100.');
+    } else if (m === 'hold') {
+      p.date = date;                              // optional "look again on"
+    }
+    return p;
+  }
+
+  function savePlan(a, me) {
+    var id = String(a.projectId || '');
+    var proj = read_('Projects').rows.filter(function (r) { return String(r['Paymo ID']) === id; })[0];
+    if (!proj) throw new Error('That project is not in the last Paymo sync.');
+    var plan = cleanPlan_(a.plan || {});
+    withLock_(function () {
+      var t = read_('Projections'), row = t.rows.filter(function (r) { return String(r['Project ID']) === id; })[0];
+      if (!plan) { if (row) deleteRows_(t, [row]); return; }
+      var o = { 'Project ID': Number(id) || id, 'Project': clean_(proj.Name, 120), 'Method': plan.method,
+                'Date': plan.date, 'Every (months)': plan.method === 'monthly' ? plan.every : '',
+                'Count': plan.count === null ? '' : plan.count, 'Amount': plan.amount === null ? '' : plan.amount,
+                'Milestones': plan.milestones.length ? JSON.stringify(plan.milestones) : '', 'Notes': plan.notes,
+                'Updated by': norm_(me.Email), 'Updated at': new Date() };
+      if (row) { o._row = row._row; write_(t, o); } else append_('Projections', o);
+    });
+    cache_().remove('dash');
+    return project({ id: id });
+  }
+
+  /** Dated bills a plan expects, given what's unbilled now. */
+  function planItems_(plan, unbilled, horizonEnd) {
+    var out = [];
+    if (plan.method === 'once') out.push({ date: plan.date, amount: plan.amount === null ? unbilled : plan.amount });
+    if (plan.method === 'monthly') {
+      var each = plan.amount !== null ? plan.amount : unbilled / plan.count;
+      for (var i = 0; (plan.count === null || i < plan.count) && i < 600; i++) {
+        var d = addMonths_(plan.date, i * plan.every);
+        if (d.slice(0, 7) > horizonEnd) break;
+        out.push({ date: d, amount: each });
+      }
+    }
+    if (plan.method === 'milestones') plan.milestones.forEach(function (x) {
+      out.push({ date: x.date, amount: x.pct !== null && x.pct !== undefined ? unbilled * x.pct / 100 : n_(x.amount), label: x.label || '' });
+    });
+    return out;
+  }
+
+  /** Spreads one project's unbilled over the forecast months. Adds byMonth/overdue/later/notPlanned/hold. */
+  function forecastProject_(p, plan, months, today) {
+    var cur = months[0], end = months[months.length - 1];
+    p.byMonth = months.map(function () { return 0; });
+    p.overdue = 0; p.later = 0; p.notPlanned = 0; p.hold = 0; p.planned = 0; p.next = null;
+    if (!plan) { p.notPlanned = p.unbilled; return p; }
+    if (plan.method === 'hold') { p.hold = p.unbilled; return p; }
+    var over = 0;
+    planItems_(plan, p.unbilled, end).forEach(function (it) {
+      if (!(it.amount > 0)) return;
+      var m = it.date.slice(0, 7);
+      if (plan.method === 'monthly') { if (m < cur) return; }       // past monthly bills just drop off
+      else if (it.date < today) { over += it.amount; return; }
+      if (m > end) { p.later += it.amount; return; }
+      p.byMonth[months.indexOf(m)] += it.amount;
+      p.planned += it.amount;
+      if (!p.next || it.date < p.next.date) p.next = { date: it.date, amount: money_(it.amount) };
+    });
+    p.overdue = Math.min(over, p.unbilled);
+    p.notPlanned = Math.max(0, p.unbilled - p.overdue - p.planned - p.later);
+    p.byMonth = p.byMonth.map(money_);
+    ['overdue', 'later', 'notPlanned', 'planned'].forEach(function (k) { p[k] = money_(p[k]); });
+    return p;
+  }
+
+  function projView_(r) {
+    return { id: String(r['Paymo ID']), name: String(r.Name || ''), clientId: String(r['Client ID'] || ''), client: String(r.Client || ''),
+             active: bool_(r.Active), type: String(r.Type || ''), rate: r['Hourly rate'] === '' ? null : n_(r['Hourly rate']),
+             flatPrice: r['Flat price'] === '' ? null : n_(r['Flat price']), hours: n_(r['Unbilled hours']),
+             time: n_(r['Unbilled time']), flat: n_(r['Unbilled flat']), expenses: n_(r['Unbilled expenses']),
+             unbilled: n_(r['Unbilled total']), oldest: dstr_(r['Oldest unbilled']), newest: dstr_(r['Newest unbilled']),
+             note: String(r.Note || '') };
+  }
+
+  // ---------- what the website reads ----------
+  function dashboard() {
+    var hit = cache_().get('dash');
+    if (hit) { try { return JSON.parse(hit); } catch (e) {} }
+    var s = settings_(), today = today_(), months = monthList_(today.slice(0, 7), s.months);
+    var plans = readPlans_(), todayMs = Date.parse(today + 'T00:00:00Z');
+    var projects = read_('Projects').rows.map(projView_).map(function (p) {
+      var plan = plans[p.id] || null;
+      forecastProject_(p, plan, months, today);
+      p.plan = plan;
+      p.ageDays = p.oldest && p.unbilled > 0 ? Math.round((todayMs - Date.parse(p.oldest + 'T00:00:00Z')) / DAY) : null;
+      p.old = p.ageDays !== null && p.ageDays > s.oldDays;
+      return p;
+    });
+    var C = {};
+    read_('Clients').rows.forEach(function (r) {
+      C[String(r['Paymo ID'])] = { id: String(r['Paymo ID']), name: String(r.Name || ''), active: bool_(r.Active),
+        unbilled: n_(r.Unbilled), lastInvoice: dstr_(r['Last invoice date']), lastNumber: String(r['Last invoice #'] || ''),
+        lastTotal: r['Last invoice total'] === '' ? null : n_(r['Last invoice total']), invoicedYear: n_(r['Invoiced this year']),
+        byMonth: months.map(function () { return 0; }), overdue: 0, later: 0, notPlanned: 0, hold: 0, projects: 0, noPlan: 0 };
+    });
+    var tot = { unbilled: 0, overdue: 0, later: 0, notPlanned: 0, hold: 0, byMonth: months.map(function () { return 0; }), noPlan: 0, old: 0 };
+    projects.forEach(function (p) {
+      var c = C[p.clientId];
+      [tot, c].forEach(function (o) {
+        if (!o) return;
+        ['overdue', 'later', 'notPlanned', 'hold'].forEach(function (k) { o[k] += p[k]; });
+        p.byMonth.forEach(function (v, i) { o.byMonth[i] += v; });
+        if (p.unbilled > 0 && !p.plan) o.noPlan++;
+      });
+      tot.unbilled += p.unbilled;
+      if (p.old) tot.old++;
+      if (c && p.unbilled > 0) c.projects++;
+    });
+    // client-level expenses with no project count as unbilled and unplanned
+    read_('Unbilled items').rows.forEach(function (r) {
+      if (r['Project ID'] !== '' || r.Kind !== 'Expense') return;
+      var amt = n_(r.Amount), c = C[String(r['Client ID'])];
+      tot.unbilled += amt; tot.notPlanned += amt;
+      if (c) c.notPlanned += amt;
+    });
+    var fix = function (o) {
+      ['unbilled', 'overdue', 'later', 'notPlanned', 'hold'].forEach(function (k) { if (o[k] !== undefined) o[k] = money_(o[k]); });
+      o.byMonth = o.byMonth.map(money_);
+      return o;
+    };
+    var clients = Object.keys(C).map(function (k) { return fix(C[k]); })
+      .filter(function (c) { return c.unbilled > 0 || c.active; })
+      .sort(function (a, b) { return b.unbilled - a.unbilled || a.name.localeCompare(b.name); });
+    var out = { months: months, today: today, totals: fix(tot), clients: clients,
+                projects: projects.sort(function (a, b) { return b.unbilled - a.unbilled || a.name.localeCompare(b.name); }),
+                sync: syncInfo_(), oldDays: s.oldDays };
+    try { var j = JSON.stringify(out); if (j.length < 90000) cache_().put('dash', j, 300); } catch (e) {}
+    return out;
+  }
+
+  function project(a) {
+    var id = String(a.id || '');
+    var r = read_('Projects').rows.filter(function (x) { return String(x['Paymo ID']) === id; })[0];
+    if (!r) throw new Error('That project is not in the last Paymo sync.');
+    var s = settings_(), today = today_(), months = monthList_(today.slice(0, 7), s.months);
+    var p = projView_(r), plan = readPlans_()[id] || null;
+    forecastProject_(p, plan, months, today);
+    p.plan = plan;
+    p.months = months;
+    p.items = planItems_(plan || { method: '' }, p.unbilled, months[months.length - 1]).map(function (it) {
+      return { date: it.date, amount: money_(it.amount), label: it.label || '' };
+    });
+    p.timeRows = read_('Unbilled time').rows.filter(function (x) { return String(x['Project ID']) === id; }).map(function (x) {
+      return { task: String(x.Task || ''), user: String(x.User || ''), month: mstr_(x.Month), hours: n_(x.Hours), rate: n_(x.Rate), amount: n_(x.Amount) };
+    });
+    p.other = read_('Unbilled items').rows.filter(function (x) { return String(x['Project ID']) === id; }).map(function (x) {
+      return { kind: String(x.Kind), name: String(x.Name || ''), date: dstr_(x.Date), amount: n_(x.Amount) };
+    });
+    return p;
+  }
+
+  function clientError(a) {
+    var c = cache_(), n = Number(c.get('cerr') || 0);
+    if (n > 30) return false;                       // don't let a broken page flood the log
+    c.put('cerr', String(n + 1), 600);
+    logError('Page error: ' + String(a.msg || '').slice(0, 600) + ' | ' + String(a.ua || '').slice(0, 120));
+    return true;
+  }
+
+  // ---------- setup (run once from the Apps Script editor) ----------
+  function setup() {
+    var ss = SpreadsheetApp.getActive();
+    props_().setProperty('SHEET_ID', ss.getId());
+    Object.keys(T).forEach(sheet_);
+    var st = read_('Settings'), have = {};
+    st.rows.forEach(function (r) { have[r.Setting] = r; });
+    SETTINGS.forEach(function (s) { if (!have[s[0]]) append_('Settings', { 'Setting': s[0], 'Value': s[1], 'What it means': s[2] }); });
+
+    var owner = norm_(Session.getEffectiveUser().getEmail());
+    if (owner && !findUser_(owner).u)
+      append_('Users', { 'Email': owner, 'Name': 'Owner', 'Role': 'admin', 'Status': 'approved', 'Requested at': new Date(), 'Approved by': 'setup' });
+    ['Sheet1'].forEach(function (n) { var s = ss.getSheetByName(n); if (s && s.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(s); });
+
+    ScriptApp.getProjectTriggers().forEach(function (tr) { if (tr.getHandlerFunction() === 'syncPaymo') ScriptApp.deleteTrigger(tr); });
+    ScriptApp.newTrigger('syncPaymo').timeBased().everyHours(1).create();
+
+    try { fetchSrc_('index.html'); } catch (e) { logError('Setup: could not download the website yet: ' + e.message); }   // keeps a saved copy
+
+    var msg = 'Setup done. Admin: ' + owner + '. Paymo syncs every hour once the API key is added on the Settings page.';
+    logError(msg);
+    Logger.log(msg);
+    return msg;
+  }
+
+  // ---------- web ----------
+  function doGet(e) {
+    var p = (e && e.parameter) || {};
+    if (p.action) {                            // JSON API, for a copy of the site hosted elsewhere
+      var args = {};
+      try { args = JSON.parse(p.args || '{}'); } catch (x) {}
+      return ContentService.createTextOutput(JSON.stringify(api(p.action, args))).setMimeType(ContentService.MimeType.JSON);
+    }
+    var html = fetchSrc_('index.html');      // from loader.gs
+    return HtmlService.createHtmlOutput(html)
+      .setTitle(NAME)
+      .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
+      .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
+  }
+
+  var PUBLIC = { requestPin: requestPin, verifyPin: verifyPin, clientError: clientError };
+  var USER = { whoami: whoami, logout: logout, dashboard: dashboard, project: project, savePlan: savePlan };
+  var ADMIN = { listUsers: listUsers, addUser: addUser, setUser: setUser, removeUser: removeUser, signOutUser: signOutUser,
+                listLoginLog: listLoginLog, getSettings: getSettings, saveSettings: saveSettings, saveKey: saveKey, syncNow: syncNow };
+
+  function api(action, args) {
+    args = args || {};
+    action = String(action || '');
+    try {
+      if (PUBLIC.hasOwnProperty(action)) return { ok: true, data: PUBLIC[action](args) };
+      var isAdmin = ADMIN.hasOwnProperty(action);
+      if (!isAdmin && !USER.hasOwnProperty(action)) throw new Error('Unknown action.');
+      var u = auth_(args.token, isAdmin);
+      return { ok: true, data: (isAdmin ? ADMIN : USER)[action](args, u) };
+    } catch (e) {
+      var m = String(e && e.message || e);
+      if (m.indexOf('AUTH:') !== 0 && !/^(Enter|Type|That|Too|Wrong|Pick|Only|You|A PIN|User|Bad|Add |Milestone|Up to|The percents|Number of)/.test(m) && m.indexOf(' must be ') < 0)
+        logError(action + ': ' + m);
+      return { ok: false, auth: m.indexOf('AUTH:') === 0, error: m.replace(/^AUTH: /, '') };
+    }
+  }
+
+  return {
+    doGet: doGet, api: api, setup: setup, logError: logError,
+    syncPaymo: function () { return syncPaymo(false); },
+    _test: { compute: compute_, rateFor: rateFor_, forecastProject: forecastProject_, planItems: planItems_, addMonths: addMonths_, cleanPlan: cleanPlan_ }
+  };
+})();

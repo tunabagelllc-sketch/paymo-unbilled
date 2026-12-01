@@ -1,0 +1,147 @@
+// Drives index.html in jsdom, with google.script.run wired to the mocked server.
+const { JSDOM } = require('jsdom');
+const fs = require('fs'), vm = require('vm'), path = require('path');
+const { makeEnv } = require('./mock');
+const F = require('./fixture');
+const assert = require('assert');
+let pass = 0;
+const ok = (c, m) => { assert.ok(c, m); pass++; console.log('  ok -', m); };
+const wait = (ms) => new Promise(r => setTimeout(r, ms || 40));
+
+const env = makeEnv({ paymo: { key: F.KEY, handle: F.handle } });
+env.ctx.setup();
+
+function page(storage, width) {
+  const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://n-test.googleusercontent.com/', pretendToBeVisual: true });
+  const w = dom.window;
+  if (storage) Object.keys(storage).forEach(k => w.localStorage.setItem(k, storage[k]));
+  w.google = { script: { get run() {
+    let okf, fail;
+    const runner = {
+      withSuccessHandler(f) { okf = f; return runner; },
+      withFailureHandler(f) { fail = f; return runner; },
+      api(action, args) {
+        setTimeout(() => {
+          try { vm.runInContext('delete App', env.ctx); const r = env.ctx.api(action, JSON.parse(JSON.stringify(args))); okf(JSON.parse(JSON.stringify(r))); }
+          catch (e) { fail(e); }
+        }, 5);
+      }
+    };
+    return runner;
+  } } };
+  w.scrollTo = () => {};
+  const errors = [];
+  w.addEventListener('error', e => errors.push(e.message));
+  const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].pop()[1];
+  w.eval(script);
+  return { w, d: w.document, errors };
+}
+const $ = (p, s) => p.d.querySelector(s);
+const $$ = (p, s) => [...p.d.querySelectorAll(s)];
+const text = (p) => p.d.querySelector('#app').textContent.replace(/\s+/g, ' ');
+async function submit(p, form) { $(p, form).dispatchEvent(new p.w.Event('submit', { cancelable: true })); await wait(80); }
+async function click(p, sel) { const e = typeof sel === 'string' ? $(p, sel) : sel; assert.ok(e, 'missing ' + sel); e.click(); await wait(80); }
+async function change(p, el, v) { el.value = v; el.dispatchEvent(new p.w.Event('change')); await wait(60); }
+function lastPin(to) { return env.mails.filter(m => m.to === to).pop().subject.match(/(\d{6})/)[1]; }
+const tab = (p, v) => $(p, `[data-view="${v}"]`);
+
+(async () => {
+  console.log('login');
+  let p = page();
+  await wait();
+  ok(/Email me a PIN/.test(text(p)), 'login screen shows');
+  $(p, '#email').value = 'TunaBagelLLC@gmail.com';
+  await submit(p, '#f-email');
+  ok($(p, '#pin'), 'PIN step shows');
+  $(p, '#pin').value = lastPin('tunabagelllc@gmail.com');
+  await submit(p, '#f-pin');
+  await wait(150);
+  ok(/Paymo isn't connected yet/.test(text(p)), 'overview tells admin to connect Paymo');
+  const token = p.w.localStorage.getItem('pu_token');
+  ok(token && token.length > 40, 'token kept on the device');
+
+  console.log('connect Paymo');
+  await click(p, tab(p, 'settings')); await wait(100);
+  ok(/Paymo connection/.test(text(p)) && /Not connected yet/.test(text(p)), 'settings page');
+  $(p, '#k').value = 'nope-nope-nope-123';
+  await submit(p, '#f-key');
+  ok(/did not accept/.test(text(p)), 'bad key error shown');
+  $(p, '#k').value = F.KEY;
+  await submit(p, '#f-key');
+  ok(/Connected to Paymo \(Mann Sales\)/.test(text(p)), 'connected message');
+  await click(p, '#b-syncnow'); await wait(150);
+  ok(/Synced from Paymo: 5 projects, 3 clients/.test(text(p)), 'sync from the settings page');
+
+  console.log('stays logged in');
+  p = page({ pu_token: token });
+  await wait(200);
+  ok(/Unbilled now/.test(text(p)) && /\$7,735/.test(text(p)), 'reopening skips login; overview total $7,735');
+  ok(/Not planned/.test(text(p)) && /Needs a look/.test(text(p)), 'not planned + needs a look');
+  ok($$(p, '.brow').length >= 12, 'month bars drawn');
+
+  console.log('projects');
+  await click(p, tab(p, 'projects')); await wait(100);
+  ok($$(p, '.pcard').length === 4, '4 projects with unbilled');
+  ok($$(p, '.pcard')[0].textContent.includes('Beta Logo') && $$(p, '.pcard')[0].textContent.includes('$5,000'), 'biggest first');
+  await click(p, '[data-show="all"]');
+  ok($$(p, '.pcard').length === 5, 'All projects shows the $0 one too');
+  const q = $(p, '#q'); q.value = 'acme'; q.dispatchEvent(new p.w.Event('input')); await wait(30);
+  ok($$(p, '.pcard').length === 2 && p.d.activeElement.id === 'q', 'search filters and keeps focus');
+  $(p, '#q').value = ''; $(p, '#q').dispatchEvent(new p.w.Event('input')); await wait(30);
+  ok($$(p, '.pcard').length === 5, 'clearing search shows them all again');
+
+  console.log('project detail + plan');
+  await click(p, '[data-pid="101"]'); await wait(120);
+  ok(/Acme Website/.test(text(p)) && /\$1,690\.00/.test(text(p)) && /Unbilled time\s*\$690\.00/.test(text(p)), 'detail page with total and time amount');
+  ok(/By month/.test(text(p)) && /Sep 2026/.test(text(p)), 'time broken down by month');
+  ok(/Hosting setup/.test(text(p)) && /Stock photos/.test(text(p)), 'flat task and expense listed');
+  await click(p, 'input[name=method][value=once]');
+  ok($(p, '#pd'), 'one-date fields show');
+  await click(p, '#b-save');
+  ok(/Pick the date/.test(text(p)), 'missing date error');
+  const d15 = new Date(F.nyToday() + 'T12:00:00Z'); d15.setUTCDate(d15.getUTCDate() + 20);
+  $(p, '#pd').value = d15.toISOString().slice(0, 10);
+  await click(p, '#b-save'); await wait(80);
+  ok(/Plan saved/.test(text(p)) && /Expected bills/.test(text(p)) && /\$1,690\.00/.test(text(p)), 'plan saved, expected bill shown');
+
+  console.log('milestones');
+  await click(p, "#b-back"); await wait(120);
+  await click(p, '[data-pid="103"]'); await wait(120);
+  await click(p, 'input[name=method][value=milestones]');
+  ok($$(p, '.ms').length === 1, 'one milestone row to start');
+  await click(p, '#b-msadd');
+  ok($$(p, '.ms').length === 2, 'added a second row');
+  const n1 = new Date(F.nyToday() + 'T12:00:00Z'); n1.setUTCMonth(n1.getUTCMonth() + 1);
+  const n2 = new Date(F.nyToday() + 'T12:00:00Z'); n2.setUTCMonth(n2.getUTCMonth() + 2);
+  const rows = $$(p, '.ms');
+  rows[0].querySelector('[data-k=date]').value = n1.toISOString().slice(0, 10);
+  rows[0].querySelector('[data-k=val]').value = '40';
+  rows[1].querySelector('[data-k=date]').value = n2.toISOString().slice(0, 10);
+  await change(p, rows[1].querySelector('[data-k=unit]'), 'amt');
+  ok($$(p, '.ms')[0].querySelector('[data-k=val]').value === '40', 'typed values kept when the form redraws');
+  $$(p, '.ms')[1].querySelector('[data-k=val]').value = '$3,000';
+  await click(p, '#b-save'); await wait(80);
+  ok(/Plan saved/.test(text(p)) && /\$2,000\.00/.test(text(p)) && /\$3,000\.00/.test(text(p)), 'milestones saved: 40% = $2,000 and $3,000');
+
+  console.log('clients + forecast');
+  await click(p, tab(p, 'clients')); await wait(120);
+  ok(/Acme/.test(text(p)) && /last invoice/.test(text(p)), 'clients list with last invoice');
+  await click(p, '[data-cid="12"]'); await wait(120);
+  ok($(p, '#fcl').value === '12' && $$(p, '.pcard').every(c => /Beta/.test(c.textContent)), 'tapping a client shows its projects');
+  await click(p, tab(p, 'forecast')); await wait(120);
+  ok($(p, 'table.fc') && /Total/.test(text(p)), 'forecast table by client');
+  await click(p, '[data-by="project"]');
+  ok($$(p, 'table.fc a[data-fpid]').length >= 3, 'by project, with links');
+
+  console.log('admin pages');
+  await click(p, tab(p, 'settings')); await wait(100);
+  await click(p, '[data-sub="users"]'); await wait(100);
+  ok(/People who can log in/.test(text(p)), 'users page');
+  await click(p, '[data-sub="activity"]'); await wait(100);
+  ok(/Login log/.test(text(p)) && /Logged in/.test(text(p)), 'login log');
+
+  ok(p.errors.length === 0, 'no page errors: ' + p.errors.join(' | '));
+  console.log('\n' + pass + ' passed');
+  process.exit(0);
+})().catch(e => { console.error(e); process.exit(1); });
