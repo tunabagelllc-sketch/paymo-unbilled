@@ -20,9 +20,10 @@ var App = (function () {
   var METHODS = ['once', 'monthly', 'milestones', 'hold', 'bills'];
   var EVERY = [0, 1, 2, 3, 4, 6, 12];
   // Bump VERSION (and PAGE_VERSION in index.html) with every update, newest first in UPDATES.
-  var VERSION = '1.7';
+  var VERSION = '1.8';
   var RULES = 6;          // bump when the unbilled math changes, so old numbers get re-synced right away
   var UPDATES = [
+    ['1.8', 'Dec 1, 2026', 'An open page now notices a new version on its own and shows a yellow "reload" note, instead of only when it was first opened.'],
     ['1.7', 'Dec 1, 2026', 'Each project\'s plan is now a list of bills you add to one at a time: a set amount, a percent, or everything left, once or repeating (monthly, every few months) until it\'s all billed or for a number of bills. On hold is a switch.'],
     ['1.6', 'Dec 1, 2026', 'Fix: an invoice line is only matched by name to a project that already existed then (created no more than a month after the invoice), so old bills for an earlier project with the same name no longer come off a new project.'],
     ['1.5', 'Dec 1, 2026', 'Billed so far per project, from Paymo invoice lines (matched by Paymo link, project name, task name, or the client\'s only open project). Flat-rate projects subtract what was already billed. Lines that can\'t be matched wait on an Unmatched billing list.'],
@@ -1168,7 +1169,7 @@ var App = (function () {
     var clients = Object.keys(C).map(function (k) { return fix(C[k]); })
       .filter(function (c) { return c.unbilled > 0 || c.active; })
       .sort(function (a, b) { return b.unbilled - a.unbilled || a.name.localeCompare(b.name); });
-    var out = { months: months, today: today, totals: fix(tot), clients: clients,
+    var out = { version: VERSION, months: months, today: today, totals: fix(tot), clients: clients,
                 projects: projects.sort(function (a, b) { return b.unbilled - a.unbilled || a.name.localeCompare(b.name); }),
                 sync: syncInfo_(), oldDays: s.oldDays, billed: billedSummary_(today),
                 needNewDate: projects.filter(function (p) { return p.overdue > 0; }).length, unmatched: unmatched_(today) };
@@ -1184,6 +1185,7 @@ var App = (function () {
     var p = projView_(r), plan = readPlans_()[id] || null;
     forecastProject_(p, plan, months, today);
     p.plan = plan;
+    p.version = VERSION;
     p.months = months;
     p.items = planItems_(plan, p.unbilled, months[months.length - 1], months[0]).map(function (it) {
       return { date: it.date, amount: money_(it.amount), label: it.label || '', bill: it.bill, repeat: !!it.repeat };
