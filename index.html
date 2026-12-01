@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#1f4e79">
-<meta name="pu-version" content="1.12">
+<meta name="pu-version" content="1.13">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Unbilled">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http:%2F%2Fwww.w3.org%2F2000%2Fsvg%22 viewBox=%220 0 24 24%22%3E%3Crect width=%2224%22 height=%2224%22 rx=%225%22 fill=%22%231f4e79%22%2F%3E%3Cpath d=%22M12.8 5v1.6c1.6.3 2.7 1.3 2.9 2.8h-2c-.1-.7-.8-1.2-1.9-1.2-1.2 0-1.8.5-1.8 1.1 0 .7.6 1 2.2 1.4 2.3.5 3.7 1.3 3.7 3.2 0 1.6-1.2 2.7-3.1 3V19h-1.6v-1.6c-1.9-.3-3.2-1.4-3.3-3.1h2c.1.8.9 1.4 2.1 1.4 1.3 0 2-.5 2-1.2s-.6-1.1-2.3-1.5c-2.1-.5-3.6-1.2-3.6-3.1 0-1.5 1.2-2.6 3-2.9V5z%22 fill=%22%23fff%22%2F%3E%3C%2Fsvg%3E">
@@ -140,6 +140,17 @@ details summary{cursor:pointer;font-weight:800;padding:6px 0}
 .needsum{background:var(--ambbg);color:var(--ink);border-radius:12px;padding:12px 14px;margin:0 0 10px}.needsum b{color:var(--amb);font-size:18px}
 .ebills li{flex-wrap:wrap;align-items:center}.ebills .grow{flex:1 1 200px}.ebills .ctrls{display:flex;gap:6px;flex-basis:auto}
 .ebills .ctrls button{min-height:34px;padding:4px 10px;font-size:13px}.ebills li.eedit{display:block;background:var(--bg);border-radius:10px;padding:10px}
+.chart{width:100%;max-width:720px;height:auto;display:block;margin:6px 0}
+.chart .ax{stroke:var(--line);stroke-width:1.5}.chart .grid{stroke:var(--line);stroke-dasharray:3 4}
+.chart .tgt{fill:var(--brand2);stroke:var(--brand);stroke-width:1.2}.chart .tgt.fut{fill:none;stroke-dasharray:4 3}
+.chart .b-bil{fill:var(--brand)}.chart .b-hit{fill:var(--grn)}.chart .b-miss{fill:var(--red)}
+.chart .vl{font:700 12px Manrope,sans-serif;fill:var(--ink)}.chart .ml{font:600 12px Manrope,sans-serif;fill:var(--mute)}.chart .ml.cur{fill:var(--brand);font-weight:800}
+.chart .ltgt{fill:none;stroke:var(--mute);stroke-width:2.5;stroke-dasharray:6 5}.chart .lbil{fill:none;stroke:var(--brand);stroke-width:3}.chart .dbil{fill:var(--brand)}
+@media(max-width:600px){.chart .vl{font-size:21px}.chart .ml{font-size:20px}}
+.legend{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:12px;color:var(--mute);margin-bottom:6px}
+.legend .sw{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:5px}
+.sw.tgt{background:var(--brand2);border:1.5px solid var(--brand)}.sw.tgt.fut{background:none;border-style:dashed}.sw.b-bil{background:var(--brand)}.sw.b-hit{background:var(--grn)}.sw.b-miss{background:var(--red)}
+.red-t{color:var(--red)}.grn-t{color:var(--grn)}
 .bform{border:1px solid var(--line);border-radius:12px;padding:12px;margin:4px 0 12px;background:var(--bg)}
 .more{margin-top:12px}
 .mrow{border-top:1px solid var(--line);padding:4px 0}.mrow:first-of-type{border-top:0}
@@ -197,7 +208,7 @@ window.addEventListener('unhandledrejection', function (ev) { window.onerror('Un
 {
 // If this page is ever hosted outside Google (e.g. GitHub Pages), put the web app /exec link here.
 const API = '';
-const PAGE_VERSION = '1.12';   // keep in step with VERSION in app.js
+const PAGE_VERSION = '1.13';   // keep in step with VERSION in app.js
 const KEY = 'pu_token';
 const S = { token: get(KEY), me: null, view: 'overview', data: {}, busy: false,
   login: { step: 'email', email: get('pu_email') || '', name: '' },
@@ -461,7 +472,8 @@ function overviewView(){
   const d = S.data.dash;
   if (!d) return spinner();
   const t = d.totals;
-  const thisM = (d.billed || [])[0] || { billed: 0, target: 0 }, lastM = (d.billed || [])[1];
+  const cur = d.today.slice(0, 7), prev = (() => { const [y, m] = cur.split('-').map(Number); return m === 1 ? (y - 1) + '-12' : y + '-' + String(m - 1).padStart(2, '0'); })();
+  const thisM = (d.billed || []).find(m => m.month === cur) || { billed: 0, target: 0 }, lastM = (d.billed || []).find(m => m.month === prev);
   const rows = d.months.map((m, i) => ({ lab: mlabel(m, true), amt: t.byMonth[i], cls: '' }));
   const extra = [
     { lab: 'Missed', amt: t.overdue, cls: 'red' }, { lab: 'Needs plan', amt: t.notPlanned, cls: 'amb' },
@@ -582,14 +594,36 @@ function forecastView(){
   const head = `<tr><th>${by === 'client' ? 'Client' : 'Project'}</th><th class="n">Missed</th>${d.months.map(m => `<th class="n">${mlabel(m, true)}</th>`).join('')}<th class="n">Later</th><th class="n">Needs plan</th><th class="n">On hold</th></tr>`;
   const body = rows.map(r => `<tr><td>${r.pid ? `<a href="#" data-fpid="${esc(r.pid)}">${esc(r.name)}</a><div class="small mute">${esc(r.sub)}</div>` : esc(r.name)}</td>${cell(r.overdue, 'over')}${r.months.map(v => cell(v)).join('')}${cell(r.later)}${cell(r.notPlanned)}${cell(r.hold)}</tr>`).join('');
   const tot = `<tr class="tot"><td>Total</td>${cell(total('overdue'), 'over')}${d.months.map((m, i) => cell(total(null, i))).join('')}${cell(total('later'))}${cell(total('notPlanned'))}${cell(total('hold'))}</tr>`;
-  return `${syncLine(d)}${billedCard(d)}<div class="card"><div class="row" style="align-items:center;margin-bottom:6px"><h2 style="margin:0">Billing forecast</h2>
+  return `${syncLine(d)}<div class="card"><div class="row" style="align-items:center;margin-bottom:6px"><h2 style="margin:0">Billing forecast</h2>
       <div class="chips" style="padding:0;flex:0 0 auto"><button data-by="client" class="${by==='client'?'on':''}">By client</button><button data-by="project" class="${by==='project'?'on':''}">By project</button></div></div>
     <p class="small mute" style="margin-top:0">From the billing plan on each project. Missed is planned billing from an earlier month that still shows unbilled in Paymo. Give it a new date on the project.</p>
-    <div class="scroll"><table class="fc"><thead>${head}</thead><tbody>${body || `<tr><td colspan="${d.months.length + 5}" class="empty">Nothing unbilled.</td></tr>`}${rows.length ? tot : ''}</tbody></table></div></div>`;
+    <div class="scroll"><table class="fc"><thead>${head}</thead><tbody>${body || `<tr><td colspan="${d.months.length + 5}" class="empty">Nothing unbilled.</td></tr>`}${rows.length ? tot : ''}</tbody></table></div></div>${billedCard(d)}`;
 }
-const STATUS = { hit: ['Hit', 'b-grn'], missed: ['Missed', 'b-red'], current: ['This month', 'b-blu'], none: ['No target', 'b-gry'] };
+const STATUS = { hit: ['Hit', 'b-grn'], missed: ['Missed', 'b-red'], current: ['This month', 'b-blu'], future: ['Planned', 'b-gry'], none: ['No target', 'b-gry'] };
+const kfmt = n => n >= 1e6 ? '$' + (n / 1e6).toFixed(n >= 1e7 ? 0 : 1).replace(/\.0$/, '') + 'M' : n >= 1000 ? '$' + (n / 1000).toFixed(n >= 1e4 ? 0 : 1).replace(/\.0$/, '') + 'k' : '$' + Math.round(n);
+// A: bars side by side per month (target light, billed solid)
+function chartBars(list){
+  const W = 640, H = 230, top = 22, bot = 34, left = 8, n = list.length, gw = (W - left * 2) / n;
+  const max = Math.max(1, ...list.map(m => Math.max(m.target, m.billed)));
+  const y = v => top + (H - top - bot) * (1 - v / max), bw = Math.min(26, gw * 0.34);
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Billed vs target by month">
+    <line x1="0" x2="${W}" y1="${H - bot}" y2="${H - bot}" class="ax"/>
+    ${list.map((m, i) => { const cx = left + gw * i + gw / 2, fut = m.status === 'future', bc = m.status === 'missed' ? 'b-miss' : m.status === 'hit' ? 'b-hit' : 'b-bil';
+      return `<g><title>${mlabel(m.month)}: billed ${money(m.billed)} of ${money(m.target)} target</title>
+        <rect x="${cx - bw - 1}" y="${y(m.target)}" width="${bw}" height="${H - bot - y(m.target)}" class="tgt ${fut ? 'fut' : ''}" rx="3"/>
+        ${fut ? '' : `<rect x="${cx + 1}" y="${y(m.billed)}" width="${bw}" height="${H - bot - y(m.billed)}" class="${bc}" rx="3"/>`}
+        <text x="${cx}" y="${Math.min(y(m.target), fut ? H : y(m.billed)) - 6}" class="vl" text-anchor="middle">${fut ? (m.target ? kfmt(m.target) : '') : (m.target || m.billed ? kfmt(m.billed) + (m.target ? ' / ' + kfmt(m.target) : '') : '')}</text>
+        <text x="${cx}" y="${H - bot + 16}" class="ml ${m.status === 'current' ? 'cur' : ''}" text-anchor="middle">${MON[+m.month.slice(5) - 1]}</text>
+        <text x="${cx}" y="${H - bot + 29}" class="ml yr" text-anchor="middle">${m.month.slice(2, 4) === (S.data.dash.today || '').slice(2, 4) ? '' : "'" + m.month.slice(2, 4)}</text></g>`; }).join('')}
+  </svg>
+  <div class="legend"><span><i class="sw tgt"></i>Target</span><span><i class="sw b-bil"></i>Billed</span><span><i class="sw b-hit"></i>Hit</span><span><i class="sw b-miss"></i>Missed</span><span><i class="sw tgt fut"></i>Planned (later months)</span></div>`;
+}
 function billedCard(d){
-  const list = (d.billed || []).filter((m, i) => i === 0 || m.target || m.billed);
+  const all = d.billed || [], cur = d.today.slice(0, 7);
+  let lastUsed = all.findIndex(m => m.month === cur);
+  all.forEach((m, i) => { if (m.target || m.billed) lastUsed = Math.max(lastUsed, i); });
+  const list = all.slice(0, lastUsed + 1);   // stop after the last month with anything planned or billed
+
   const row = m => {
     const st = STATUS[m.status], diff = m.billed - m.target;
     const pct = m.target ? Math.min(100, m.billed / m.target * 100) : 0;
@@ -601,8 +635,9 @@ function billedCard(d){
     </details>`;
   };
   return `<div class="card"><h2>Billed vs target</h2>
-    <p class="small mute" style="margin-top:0">Billed is from your Paymo invoices (sent, viewed or paid; before tax). Target is what the billing plans had for that month, and it's kept even after you move a missed bill to a new date.</p>
-    ${list.map(row).join('')}</div>`;
+    <p class="small mute" style="margin-top:0">Billed is from your Paymo invoices (sent, viewed or paid; before tax). Target is what the billing plans had for that month, and it's kept even after you move a missed bill to a new date. Later months show what's planned.</p>
+    ${chartBars(list)}
+    <h3>By month</h3>${list.map(row).join('')}</div>`;
 }
 function bindForecast(){
   $$('[data-by]').forEach(b => b.onclick = () => { S.fc.by = b.dataset.by; render(); });

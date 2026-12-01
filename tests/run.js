@@ -183,7 +183,7 @@ d = api('dashboard', { token: T }).data;
 const lm = d.billed.find(m => m.month === F.LAST_MONTH);
 eq([lm.target, lm.billed, lm.status], [5000, 1000, 'missed'], 'last month: $1,000 billed (tax and drafts left out) of $5,000 target = missed');
 eq(lm.clients.find(c => c.name === 'Beta').target, 5000, 'missed target shown by client');
-eq(d.billed[0].status, 'current', 'this month is in progress');
+eq(d.billed.find(m => m.month === CUR).status, 'current', 'this month is in progress');
 eq(d.needNewDate, 1, 'one project needs a new date');
 // re-project the missed milestone: last month keeps its target
 r = api('savePlan', { token: T, projectId: '103', plan: { method: 'milestones', milestones: [{ date: NEXT1, pct: 50, label: 'Final' }, { date: CUR + '-27', pct: 50, label: 'Deposit' }] } });
@@ -208,7 +208,7 @@ d = api('dashboard', { token: T }).data;
 const p103 = d.projects.find(p => p.id === '103');
 eq([p103.unbilled, p103.billedSoFar], [3500, 1500], 'flat project: $5,000 minus $1,500 deposit = $3,500 unbilled');
 eq(d.projects.find(p => p.id === '101').unbilled, 1690 - 270, 'flat task matched by task name: $750 minus $270 (after invoice discount)');
-const cm = d.billed[0];
+const cm = d.billed.find(m => m.month === CUR);
 eq(cm.billed, 1770, 'this month billed includes the deposit and the task bill');
 ok(cm.clients.find(c => c.name === 'Beta').projects.some(x => x.id === '103' && x.billed === 1500), 'billed shown under the project in the month');
 const nTrig = env.triggers.length;
