@@ -8,6 +8,7 @@ function asSheets(v) {
   if (/^\d{4}-\d{2}$/.test(v)) return new Date(v + '-01T05:00:00Z');
   return v;
 }
+let trigSeq = 0;
 function makeEnv(opts) {
   opts = opts || {};
   const sheets = {};             // name -> array of rows
@@ -95,7 +96,7 @@ function makeEnv(opts) {
     MailApp: { sendEmail: (o) => mails.push(o), getRemainingDailyQuota: () => 100 },
     UrlFetchApp: { fetch, fetchAll: (reqs) => reqs.map(r => fetch(r.url)) },
     ScriptApp: { getProjectTriggers: () => triggers.slice(), deleteTrigger: (t) => triggers.splice(triggers.indexOf(t), 1),
-      newTrigger: (fn) => { const b = { timeBased: () => b, everyMinutes: (n) => { b.n = n; return b; }, everyHours: (n) => { b.h = n; return b; }, create: () => { const t = { getHandlerFunction: () => fn, n: b.n, h: b.h }; triggers.push(t); return t; } }; return b; },
+      newTrigger: (fn) => { const b = { timeBased: () => b, everyMinutes: (n) => { b.n = n; return b; }, everyHours: (n) => { b.h = n; return b; }, after: (ms) => { b.after = ms; return b; }, create: () => { const t = { getHandlerFunction: () => fn, n: b.n, h: b.h, after: b.after, getUniqueId: () => 'trig' + (++trigSeq) }; const id = t.getUniqueId(); t.getUniqueId = () => id; triggers.push(t); return t; } }; return b; },
       getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/TEST/exec' }) },
     Session: { getEffectiveUser: () => ({ getEmail: () => 'tunabagelllc@gmail.com' }) },
     HtmlService: { createHtmlOutput: (h) => { const o = { html: h, setTitle: () => o, addMetaTag: () => o, setXFrameOptionsMode: () => o }; return o; }, XFrameOptionsMode: { DEFAULT: 'D' } },

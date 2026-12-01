@@ -20,9 +20,10 @@ var App = (function () {
   var METHODS = ['once', 'monthly', 'milestones', 'hold', 'bills'];
   var EVERY = [0, 1, 2, 3, 4, 6, 12];
   // Bump VERSION (and PAGE_VERSION in index.html) with every update, newest first in UPDATES.
-  var VERSION = '1.9';
+  var VERSION = '1.10';
   var RULES = 6;          // bump when the unbilled math changes, so old numbers get re-synced right away
   var UPDATES = [
+    ['1.10', 'Dec 1, 2026', 'Unmatched billing: pick projects for many lines (or a whole invoice at once) and save them together. Saving is quick; the numbers refresh from Paymo in the background about a minute later.'],
     ['1.9', 'Dec 1, 2026', 'Adding a bill starts from what isn\'t planned yet (unbilled minus the bills already there), and the plan shows planned vs not planned yet.'],
     ['1.8', 'Dec 1, 2026', 'An open page now notices a new version on its own and shows a yellow "reload" note, instead of only when it was first opened.'],
     ['1.7', 'Dec 1, 2026', 'Each project\'s plan is now a list of bills you add to one at a time: a set amount, a percent, or everything left, once or repeating (monthly, every few months) until it\'s all billed or for a number of bills. On hold is a switch.'],
@@ -754,13 +755,20 @@ var App = (function () {
     if (!p.getProperty('PAYMO_KEY')) { if (force === true) paymoKey_(); return 'No Paymo API key yet.'; }
     if (force !== true) {
       var every = settings_().every, last = Number(p.getProperty('LAST_SYNC') || 0);
-      var stale = Number(p.getProperty('SYNC_RULES') || 0) !== RULES;
+      var stale = Number(p.getProperty('SYNC_RULES') || 0) !== RULES || !!p.getProperty('SYNC_SOON');
       if (!stale && Date.now() - last < every * 3600000 - 5 * 60000) return 'Not time yet.';
     }
     var lock = LockService.getScriptLock();
     if (!lock.tryLock(5000)) return 'A sync is already running.';
     try {
+      var soon = p.getProperty('SYNC_SOON');
       var s = sync_();
+      if (p.getProperty('SYNC_SOON') === soon) p.deleteProperty('SYNC_SOON');   // a newer request waits for its own run
+      var tid = p.getProperty('SOON_TRIGGER');
+      if (tid && p.getProperty('SYNC_SOON') === null) {
+        ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getUniqueId && t.getUniqueId() === tid) ScriptApp.deleteTrigger(t); });
+        p.deleteProperty('SOON_TRIGGER');
+      }
       lockTargets_(null, true);
       cache_().remove('dash');
       return s;
@@ -787,7 +795,7 @@ var App = (function () {
     try { stats = JSON.parse(p.getProperty('LAST_SYNC_STATS') || '{}'); } catch (e) {}
     return { last: last ? fmt_(new Date(last)) : '', lastMs: last, stats: stats, error: p.getProperty('LAST_ERROR') || '',
              company: p.getProperty('COMPANY') || '', hasKey: !!p.getProperty('PAYMO_KEY'),
-             outdated: !!last && Number(p.getProperty('SYNC_RULES') || 0) !== RULES };
+             outdated: !!last && Number(p.getProperty('SYNC_RULES') || 0) !== RULES, pending: !!p.getProperty('SYNC_SOON') };
   }
   function getSettings() {
     var s = settings_(), p = props_(), k = p.getProperty('PAYMO_KEY') || '';
@@ -1098,28 +1106,58 @@ var App = (function () {
       var c = String(r['Client ID']);
       (byClient[c] = byClient[c] || []).push({ id: String(r['Paymo ID']), name: String(r.Name || '') });
     });
+    var picked = {};
+    read_('Line matches').rows.forEach(function (m) { picked[String(m['Item ID'])] = 1; });
     return read_('Invoice lines').rows.filter(function (r) {
-      return r['Matched by'] === 'Unmatched' && dstr_(r.Date) >= since && byClient[String(r['Client ID'])];
+      return r['Matched by'] === 'Unmatched' && !picked[String(r['Item ID'])] && dstr_(r.Date) >= since && byClient[String(r['Client ID'])];
     }).map(function (r) {
-      return { itemId: String(r['Item ID']), number: String(r.Number || ''), date: dstr_(r.Date), client: String(r.Client || ''),
+      return { itemId: String(r['Item ID']), invoiceId: String(r['Invoice ID']), number: String(r.Number || ''), date: dstr_(r.Date), client: String(r.Client || ''),
                item: String(r.Item || ''), amount: n_(r.Amount), options: byClient[String(r['Client ID'])] };
     }).sort(function (a, b) { return a.date < b.date ? 1 : -1; });
   }
 
-  /** You pick the project for an invoice line (or "not a project"); then everything re-syncs. */
-  function setLineMatch(a, me) {
-    var item = String(a.itemId || ''), pid = String(a.projectId || '');
-    if (!/^\d+$/.test(item)) throw new Error('Bad invoice line.');
-    if (pid && pid !== 'none' && !/^\d+$/.test(pid)) throw new Error('Pick a project.');
-    withLock_(function () {
-      var t = read_('Line matches'), row = t.rows.filter(function (r) { return String(r['Item ID']) === item; })[0];
-      if (!pid) { if (row) deleteRows_(t, [row]); return; }               // back to automatic
-      var o = { 'Item ID': Number(item), 'Project ID': pid === 'none' ? 'none' : Number(pid), 'Set by': norm_(me.Email), 'Set at': new Date() };
-      if (row) { o._row = row._row; write_(t, o); } else append_('Line matches', o);
-    });
-    var st = syncPaymo(true);
-    return { stats: st };
+  /** Re-sync from Paymo in the background, about a minute from now (one pending run at a time). */
+  function syncSoon_() {
+    var p = props_();
+    p.setProperty('SYNC_SOON', String(Date.now()));
+    var have = p.getProperty('SOON_TRIGGER');
+    if (have && ScriptApp.getProjectTriggers().some(function (t) { return t.getUniqueId && t.getUniqueId() === have; })) return;
+    var t = ScriptApp.newTrigger('syncPaymo').timeBased().after(45 * 1000).create();
+    p.setProperty('SOON_TRIGGER', t.getUniqueId ? t.getUniqueId() : '1');
   }
+
+  /** You pick the project for invoice lines (or "not a project"). Saved right away; numbers refresh in the background. */
+  function setLineMatches(a, me) {
+    var list = Array.isArray(a.matches) ? a.matches : [{ itemId: a.itemId, projectId: a.projectId }];
+    if (!list.length) throw new Error('Pick a project for at least one line.');
+    if (list.length > 500) throw new Error('Up to 500 lines at a time.');
+    var clean = list.map(function (m) {
+      var item = String(m.itemId || ''), pid = String(m.projectId || '');
+      if (!/^\d+$/.test(item)) throw new Error('Bad invoice line.');
+      if (pid && pid !== 'none' && !/^\d+$/.test(pid)) throw new Error('Pick a project.');
+      return { item: item, pid: pid };
+    });
+    withLock_(function () {
+      var t = read_('Line matches'), byItem = {};
+      t.rows.forEach(function (r) { byItem[String(r['Item ID'])] = r; });
+      var drop = [], add = [];
+      clean.forEach(function (m) {
+        var row = byItem[m.item];
+        if (!m.pid) { if (row) drop.push(row); return; }               // back to automatic
+        var o = { 'Item ID': Number(m.item), 'Project ID': m.pid === 'none' ? 'none' : Number(m.pid), 'Set by': norm_(me.Email), 'Set at': new Date() };
+        if (row) { o._row = row._row; write_(t, o); } else add.push(o);
+      });
+      if (add.length) {
+        var sh = sheet_('Line matches');
+        sh.getRange(sh.getLastRow() + 1, 1, add.length, T['Line matches'].length).setValues(add.map(function (o) { return rowOf_(T['Line matches'], o); }));
+      }
+      if (drop.length) deleteRows_(t, drop);
+    });
+    syncSoon_();
+    cache_().remove('dash');
+    return { saved: clean.length };
+  }
+  function setLineMatch(a, me) { return setLineMatches({ matches: [{ itemId: a.itemId, projectId: a.projectId }] }, me); }
 
   // ---------- what the website reads ----------
   function dashboard() {
@@ -1258,7 +1296,7 @@ var App = (function () {
   }
 
   var PUBLIC = { requestPin: requestPin, verifyPin: verifyPin, clientError: clientError };
-  var USER = { whoami: whoami, version: version, setLineMatch: setLineMatch, logout: logout, dashboard: dashboard, project: project, savePlan: savePlan };
+  var USER = { whoami: whoami, version: version, setLineMatch: setLineMatch, setLineMatches: setLineMatches, logout: logout, dashboard: dashboard, project: project, savePlan: savePlan };
   var ADMIN = { listUsers: listUsers, addUser: addUser, setUser: setUser, removeUser: removeUser, signOutUser: signOutUser,
                 listLoginLog: listLoginLog, getSettings: getSettings, saveSettings: saveSettings, saveKey: saveKey, syncNow: syncNow };
 
