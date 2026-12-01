@@ -44,16 +44,29 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || 'android' }}
           VERSION_CODE: ${{ github.run_number }}
         run: |
-          gradle -p android assembleRelease --no-daemon
+          set -o pipefail
+          gradle -p android assembleRelease --no-daemon --stacktrace 2>&1 | tee "$RUNNER_TEMP/build.log"
           cp android/app/build/outputs/apk/release/app-release.apk PaymoUnbilled.apk
 
       - name: Publish to the "android" release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete android --cleanup-tag --yes || true
+          set -o pipefail
+          ( gh release delete android --cleanup-tag --yes || true
           gh release create android PaymoUnbilled.apk --title "Paymo Unbilled Android app" \
-            --notes "Install on your phone: download PaymoUnbilled.apk and open it. Build ${{ github.run_number }}."
+            --notes "Install on your phone: download PaymoUnbilled.apk and open it. Build ${{ github.run_number }}." ) 2>&1 | tee "$RUNNER_TEMP/publish.log"
+
+      # Keeps the last build's log on the "build-log" branch so problems can be read without the Actions page.
+      - name: Save build log
+        if: always()
+        run: |
+          mkdir -p /tmp/logrepo && cd /tmp/logrepo
+          git init -q && git checkout -q -b build-log
+          { echo "run ${{ github.run_number }} ${{ job.status }}"; tail -n 200 "$RUNNER_TEMP/build.log" 2>/dev/null; echo '--- publish'; cat "$RUNNER_TEMP/publish.log" 2>/dev/null; } > build.log
+          git add build.log
+          git -c user.name=build -c user.email=build@users.noreply.github.com commit -q -m "build log ${{ github.run_number }}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" build-log
 
       - uses: actions/upload-artifact@v4
         with:
