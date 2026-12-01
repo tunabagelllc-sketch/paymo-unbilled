@@ -12,7 +12,7 @@ Everything is done on the website: logging in, connecting Paymo, setting a billi
   - *Flat-rate projects:* the flat price, until Paymo marks the project invoiced.
   - *Flat-rate tasks* inside hourly projects: the task price, until invoiced.
   - *Expenses* not yet invoiced.
-  - Archived projects are included, so old unbilled work doesn't get lost.
+  - Only open projects count. Projects archived in Paymo are left out completely, along with their time and expenses.
 - **Per client:** the projects added up, plus the last invoice and what was invoiced this year.
 - **Billing plan per project** (kept in the sheet, never touched by a sync):
   - *One date:* bill everything unbilled (or a set amount) on a date.

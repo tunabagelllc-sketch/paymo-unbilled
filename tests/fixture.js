@@ -13,9 +13,12 @@ const data = {
     { id: 103, name: 'Beta Logo', client_id: 12, active: true, billable: true, flat_billing: true, price: 5000, invoiced: false, created_on: '2026-06-01T10:00:00Z' },
     { id: 104, name: 'Beta Old Flat', client_id: 12, active: true, billable: true, flat_billing: true, price: 2000, invoiced: true },
     { id: 105, name: 'Internal', client_id: 13, active: true, billable: false },
-    { id: 106, name: 'Beta Archived', client_id: 12, active: false, billable: true, flat_billing: false, price_per_hour: 80, hourly_billing_mode: 'task' }
+    { id: 108, name: 'Branding', client_id: 12, active: false, billable: true, flat_billing: true, price: 3000, invoiced: false },
+    { id: 109, name: 'Old Hourly', client_id: 12, active: false, billable: true, flat_billing: false, price_per_hour: 50 },
+    { id: 106, name: 'Beta Old Work', client_id: 12, active: true, billable: true, flat_billing: false, price_per_hour: 80, hourly_billing_mode: 'task' }
   ],
   tasks: [   // what "billable=true" returns
+    { id: 10, project_id: 109, name: 'Archived task', billable: true, flat_billing: false, price_per_hour: 50 },
     { id: 1, project_id: 101, name: 'Design', billable: true, flat_billing: false, price_per_hour: 130 },
     { id: 2, project_id: 101, name: 'Hosting setup', billable: true, flat_billing: true, estimated_price: 750, invoiced: false, created_on: '2026-11-15T12:00:00Z' },
     { id: 3, project_id: 101, name: 'Domain', billable: true, flat_billing: true, estimated_price: 300, invoiced: true },
@@ -32,11 +35,13 @@ const data = {
     { id: 4, project_id: 102, task_id: 4, user_id: 1, date: '2026-11-02', duration: 36000, billed: false },       // 10h x 90 (project mode)
     { id: 5, project_id: 101, task_id: 5, user_id: 1, date: '2026-11-03', duration: 14400, billed: false },       // non-billable task -> skip
     { id: 6, project_id: 106, task_id: 6, user_id: 2, start_time: '2026-08-01T14:00:00Z', end_time: '2026-08-01T15:30:00Z', billed: false }, // 1.5h x 70 (task mode)
+    { id: 9, project_id: 109, task_id: 10, user_id: 1, date: '2024-08-05', duration: 36000, billed: false },     // archived project -> skip
     { id: 7, project_id: 103, task_id: 9, user_id: 1, date: '2026-10-01', duration: 3600, billed: false }         // flat project -> skip
   ],
   expenses: [
     { id: 1, project_id: 101, client_id: 11, amount: 250, currency: 'USD', date: '2026-10-20', notes: 'Stock photos', invoiced: false },
     { id: 2, project_id: 102, client_id: 11, amount: 100, currency: 'USD', date: '2026-10-21', invoiced: true },
+    { id: 4, project_id: 108, client_id: 12, amount: 41100, currency: 'USD', date: '2023-11-02', invoiced: false },   // archived project -> skip
     { id: 3, project_id: null, client_id: 12, amount: 40, currency: 'USD', date: '2026-11-01', notes: 'Courier', invoiced: false }
   ],
   invoices: [

@@ -455,15 +455,17 @@ var App = (function () {
       if (!s['Oldest unbilled'] || day < s['Oldest unbilled']) s['Oldest unbilled'] = day;
       if (!s['Newest unbilled'] || day > s['Newest unbilled']) s['Newest unbilled'] = day;
     }
-    // every billable project gets a row, even with nothing unbilled
-    d.projects.forEach(function (p) { if (p.billable) proj_(p.id); });
+    // only open projects count: archived ones in Paymo are left out completely
+    function open_(p) { return !!p && p.active !== false; }
+    // every open billable project gets a row, even with nothing unbilled
+    d.projects.forEach(function (p) { if (p.billable && open_(p)) proj_(p.id); });
 
     // time: unbilled entries on billable, time-based tasks of hourly projects
     var time = {}, skipped = { hours: 0, noTask: 0 };
     d.entries.forEach(function (e) {
       if (e.billed) return;
       var p = projById[e.project_id];
-      if (!p || !p.billable || p.flat_billing) return;
+      if (!open_(p) || !p.billable || p.flat_billing) return;
       var t = taskById[e.task_id];
       var hrs = entryHours_(e);
       if (!hrs) return;
@@ -485,7 +487,7 @@ var App = (function () {
     var items = [];
     // flat-rate projects not invoiced yet
     d.projects.forEach(function (p) {
-      if (!p.billable || !p.flat_billing || p.invoiced) return;
+      if (!open_(p) || !p.billable || !p.flat_billing || p.invoiced) return;
       var amt = n_(p.price);
       if (!amt) return;
       var s = proj_(p.id);
@@ -497,7 +499,7 @@ var App = (function () {
     // flat-rate tasks inside hourly projects, not invoiced yet
     d.tasks.forEach(function (t) {
       var p = projById[t.project_id];
-      if (!p || !p.billable || p.flat_billing || !t.billable || !t.flat_billing || t.invoiced) return;
+      if (!open_(p) || !p.billable || p.flat_billing || !t.billable || !t.flat_billing || t.invoiced) return;
       var amt = n_(t.estimated_price);
       if (!amt) return;
       var s = proj_(p.id);
@@ -510,6 +512,7 @@ var App = (function () {
     var currency = (d.company && d.company.default_currency) || 'USD', otherCur = 0;
     d.expenses.forEach(function (x) {
       if (x.invoiced) return;
+      if (x.project_id ? !open_(projById[x.project_id]) : !open_(clientById[x.client_id])) return;   // archived project or client
       var amt = n_(x.amount);
       if (!amt) return;
       if (x.currency && x.currency !== currency) otherCur++;
@@ -575,7 +578,7 @@ var App = (function () {
     catch (e) { if (/API key/.test(e.message)) throw e; logError('Could not read invoices (last-invoice dates skipped): ' + e.message); }
 
     // unbilled time: one request per client that has hourly billable projects
-    var hourly = projects.filter(function (p) { return p.billable && !p.flat_billing; });
+    var hourly = projects.filter(function (p) { return p.billable && !p.flat_billing && p.active !== false; });
     var clientIds = {}, noClient = [];
     hourly.forEach(function (p) { if (p.client_id) clientIds[p.client_id] = 1; else noClient.push(p.id); });
     var entries = [];
