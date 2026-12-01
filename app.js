@@ -20,9 +20,10 @@ var App = (function () {
   var METHODS = ['once', 'monthly', 'milestones', 'hold', 'bills'];
   var EVERY = [0, 1, 2, 3, 4, 6, 12];
   // Bump VERSION (and PAGE_VERSION in index.html) with every update, newest first in UPDATES.
-  var VERSION = '1.17';
+  var VERSION = '1.18';
   var RULES = 8;          // bump when the unbilled math changes, so old numbers get re-synced right away
   var UPDATES = [
+    ['1.18', 'Dec 1, 2026', 'Overview: "Still to bill this month" lists every project with a bill planned this month that isn\'t billed yet, with the amount left and the planned date.'],
     ['1.17', 'Dec 1, 2026', 'Refresh button at the top of every page (works in the phone app too): pulls the latest from Paymo and reloads the numbers.'],
     ['1.16', 'Dec 1, 2026', 'Draft invoices now count as billed (Paymo already marks their time as billed). Syncing no longer blocks saving plans while it talks to Paymo.'],
     ['1.15', 'Dec 1, 2026', 'Browser tab icon, and an Android app (download from the GitHub release named "android").'],
@@ -1011,7 +1012,7 @@ var App = (function () {
   function forecastProject_(p, plan, months, today) {
     var cur = months[0], end = months[months.length - 1];
     p.byMonth = months.map(function () { return 0; });
-    p.overdue = 0; p.later = 0; p.notPlanned = 0; p.hold = 0; p.planned = 0; p.next = null; p.missedItems = [];
+    p.overdue = 0; p.later = 0; p.notPlanned = 0; p.hold = 0; p.planned = 0; p.next = null; p.missedItems = []; p.thisMonth = [];
     if (!plan) { p.notPlanned = p.unbilled; return p; }
     if (plan.method === 'hold') { p.hold = p.unbilled; return p; }
     var over = 0;
@@ -1022,6 +1023,7 @@ var App = (function () {
       else if (m < cur) { over += it.amount; p.missedItems.push({ date: it.date, amount: money_(it.amount), label: it.label || '', bill: it.bill }); return; }
       if (m > end) { p.later += it.amount; return; }
       p.byMonth[months.indexOf(m)] += it.amount;
+      if (m === cur) p.thisMonth.push({ date: it.date, amount: money_(it.amount), label: it.label || '' });
       p.planned += it.amount;
       if (!p.next || it.date < p.next.date) p.next = { date: it.date, amount: money_(it.amount) };
     });

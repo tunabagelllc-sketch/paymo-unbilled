@@ -78,6 +78,7 @@ const tab = (p, v) => $(p, `[data-view="${v}"]`);
   await wait(200);
   ok(/Unbilled now/.test(text(p)) && /\$7,695/.test(text(p)), 'reopening skips login; overview total $7,695');
   ok(/Needs plan/.test(text(p)) && /Needs a look/.test(text(p)), 'needs plan + needs a look');
+  ok(/Still to bill in/.test(text(p)), 'this month box on overview');
   ok($$(p, '.brow').length >= 12, 'month bars drawn');
   ok(/1 invoice line \(\$1,000\) couldn't be matched/.test(text(p)), 'home asks to match a billing line');
   await click(p, '[data-go="unmatched"]'); await wait(120);

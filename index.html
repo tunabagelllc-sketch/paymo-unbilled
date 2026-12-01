@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#1f4e79">
-<meta name="pu-version" content="1.17">
+<meta name="pu-version" content="1.18">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Unbilled">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http:%2F%2Fwww.w3.org%2F2000%2Fsvg%22 viewBox=%220 0 24 24%22%3E%3Crect width=%2224%22 height=%2224%22 rx=%225%22 fill=%22%231f4e79%22%2F%3E%3Cpath d=%22M12.8 5v1.6c1.6.3 2.7 1.3 2.9 2.8h-2c-.1-.7-.8-1.2-1.9-1.2-1.2 0-1.8.5-1.8 1.1 0 .7.6 1 2.2 1.4 2.3.5 3.7 1.3 3.7 3.2 0 1.6-1.2 2.7-3.1 3V19h-1.6v-1.6c-1.9-.3-3.2-1.4-3.3-3.1h2c.1.8.9 1.4 2.1 1.4 1.3 0 2-.5 2-1.2s-.6-1.1-2.3-1.5c-2.1-.5-3.6-1.2-3.6-3.1 0-1.5 1.2-2.6 3-2.9V5z%22 fill=%22%23fff%22%2F%3E%3C%2Fsvg%3E">
@@ -153,6 +153,13 @@ details summary{cursor:pointer;font-weight:800;padding:6px 0}
 .red-t{color:var(--red)}.grn-t{color:var(--grn)}
 .who .refresh{display:inline-flex;align-items:center;gap:6px}
 @media(max-width:600px){.who .refresh .full{display:none}.who .refresh{padding:8px 10px}}
+.tm{display:grid;gap:0}
+.tmrow{all:unset;box-sizing:border-box;display:grid;grid-template-columns:70px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line);cursor:pointer}
+.tmrow:first-child{border-top:0}.tmrow:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
+.tmwhen{font-weight:800;font-size:14px}.tmwhen small{display:block;font-size:11px;font-weight:700;color:var(--red)}.tmwhen.late{color:var(--red)}
+.tmname{display:flex;flex-direction:column;min-width:0}.tmname b{overflow-wrap:anywhere}.tmname small{color:var(--mute);font-size:13px}
+.tmamt{font-weight:800;font-size:16px;white-space:nowrap}
+.fill.grn-bg{background:var(--grn)}
 .bform{border:1px solid var(--line);border-radius:12px;padding:12px;margin:4px 0 12px;background:var(--bg)}
 .more{margin-top:12px}
 .mrow{border-top:1px solid var(--line);padding:4px 0}.mrow:first-of-type{border-top:0}
@@ -210,7 +217,7 @@ window.addEventListener('unhandledrejection', function (ev) { window.onerror('Un
 {
 // If this page is ever hosted outside Google (e.g. GitHub Pages), put the web app /exec link here.
 const API = '';
-const PAGE_VERSION = '1.17';   // keep in step with VERSION in app.js
+const PAGE_VERSION = '1.18';   // keep in step with VERSION in app.js
 const KEY = 'pu_token';
 const S = { token: get(KEY), me: null, view: 'overview', data: {}, busy: false,
   login: { step: 'email', email: get('pu_email') || '', name: '' },
@@ -503,11 +510,42 @@ function overviewView(){
     ${d.unmatched && d.unmatched.length ? `<div class="msg info">${d.unmatched.length} invoice line${d.unmatched.length === 1 ? '' : 's'} (${money(d.unmatched.reduce((a, x) => a + x.amount, 0))}) couldn't be matched to a project. <a href="#" data-go="unmatched">Match ${d.unmatched.length === 1 ? 'it' : 'them'}</a></div>` : ''}
     ${lastM && lastM.status === 'missed' ? `<div class="msg err">${mlabel(lastM.month)}: billed ${money(lastM.billed)} of a ${money(lastM.target)} target. Missed by ${money(lastM.target - lastM.billed)}. <a href="#" data-go="billed">See why</a></div>` : ''}
     ${lastM && lastM.status === 'hit' ? `<div class="msg ok">${mlabel(lastM.month)}: hit the target. Billed ${money(lastM.billed)} of ${money(lastM.target)}.</div>` : ''}
+    ${thisMonthCard(d, thisM)}
     <div class="card"><h2>When it gets billed</h2>
       <div class="bars">${rows.map(bar).join('')}${extra.length ? '<div class="sep"></div>' + extra.map(bar).join('') : ''}</div>
       <p class="small mute" style="margin-bottom:0">Each month adds up the billing plans you set per project. "Needs plan" is unbilled work no bill covers yet.</p></div>
     ${attention.length ? `<div class="card"><h2>Needs a look</h2><div class="plist">${attention.map(pcard).join('')}</div>
       ${noplan.length + past.length > attention.length ? `<button class="link" data-go="needs">See all</button>` : ''}</div>` : ''}`;
+}
+/** This month: every project with a bill planned this month, what's been billed on it, and what's still to bill. */
+function thisMonthCard(d, thisM){
+  const cur = d.today.slice(0, 7), byId = {};
+  d.projects.forEach(p => { byId[p.id] = p; });
+  const rows = [];
+  (thisM.clients || []).forEach(c => (c.projects || []).forEach(x => {
+    if (!x.target) return;
+    const p = byId[x.id] || {}, its = (p.thisMonth || []).slice().sort((a, b) => a.date < b.date ? -1 : 1);
+    // the next planned bill this month that what's billed so far doesn't cover yet
+    let paid = x.billed, next = '';
+    for (const t of its) { if (paid >= t.amount - 0.005) { paid -= t.amount; continue; } next = t.date; break; }
+    if (!next && its.length) next = its[its.length - 1].date;
+    rows.push({ id: x.id, name: x.name, client: c.name, target: x.target, billed: x.billed, left: Math.max(0, x.target - x.billed),
+                date: next, late: next && next < d.today && x.billed < x.target });
+  }));
+  const open = rows.filter(r => r.left > 0.005).sort((a, b) => (a.date || '9') < (b.date || '9') ? -1 : (a.date || '9') > (b.date || '9') ? 1 : b.left - a.left);
+  const done = rows.filter(r => r.left <= 0.005);
+  const left = open.reduce((a, r) => a + r.left, 0), pct = thisM.target ? Math.min(100, thisM.billed / thisM.target * 100) : 0;
+  return `<div class="card"><div class="row" style="align-items:baseline"><h2 style="margin:0">Still to bill in ${MON[+cur.slice(5) - 1]}</h2>
+      <span class="small mute" style="flex:0 0 auto">${money(thisM.billed)} of ${money(thisM.target)} billed</span></div>
+    <div class="track" style="margin:10px 0 4px;height:12px"><div class="fill ${pct >= 100 ? 'grn-bg' : ''}" style="width:${pct}%"></div></div>
+    ${open.length ? `<p class="small" style="margin:6px 0 4px"><b>${money(left)}</b> planned for this month isn't billed yet, across ${open.length} project${open.length === 1 ? '' : 's'}.</p>
+      <div class="tm">${open.map(r => `<button class="tmrow" data-pid="${esc(r.id)}">
+        <span class="tmwhen ${r.late ? 'late' : ''}">${r.date ? dshort(r.date) : ''}${r.late ? '<small>date passed</small>' : ''}</span>
+        <span class="tmname"><b>${esc(r.name)}</b><small>${esc(r.client)}${r.billed ? ' · ' + money(r.billed) + ' of ' + money(r.target) + ' billed' : ''}</small></span>
+        <span class="tmamt">${money(r.left)}</span></button>`).join('')}</div>`
+      : `<div class="msg ok" style="margin-bottom:0">${rows.length ? 'Everything planned for this month is billed.' : 'Nothing is planned for this month yet.'}</div>`}
+    ${done.length ? `<details style="margin-top:6px"><summary class="small">${done.length} already billed this month</summary>${done.map(r => `<div class="small" style="display:flex;justify-content:space-between;padding:4px 0"><span>${esc(r.name)} <span class="mute">· ${esc(r.client)}</span></span><b>${money(r.billed)}</b></div>`).join('')}</details>` : ''}
+  </div>`;
 }
 function bindOverview(){
   bindPcards();
