@@ -50,6 +50,7 @@ const data = {
     { id: 2, client_id: 11, number: '900', status: 'paid', date: (THIS_YEAR - 1) + '-12-01', total: 500 },
     { id: 3, client_id: 12, number: '1002', status: 'void', date: THIS_YEAR + '-11-01', total: 999 },
     { id: 4, client_id: 11, number: '1003', status: 'paid', date: LAST_MONTH + '-10', total: 1070, tax_amount: 70, invoiceitems: [{ id: 502, item: 'Deposit', description: 'Kickoff', price_unit: 1000, quantity: 1 }] },
+    { id: 8, client_id: 12, number: '0900', status: 'paid', date: '2024-03-01', total: 900, invoiceitems: [{ id: 505, item: 'Beta Logo', description: 'old logo work', price_unit: 900, quantity: 1 }] },
     { id: 5, client_id: 12, number: '1004', status: 'draft', date: LAST_MONTH + '-12', total: 5000 }
   ]
 };

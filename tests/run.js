@@ -73,6 +73,7 @@ eq(P[101][c('Unbilled expenses')], 250, 'Acme Website: uninvoiced expense');
 eq(P[101][c('Unbilled total')], 1690, 'Acme Website total');
 eq(P[102][c('Unbilled total')], 900, 'Acme Retainer: project-rate mode, 10h x $90');
 eq(P[103][c('Unbilled total')], 5000, 'Beta Logo flat rate, time on it ignored');
+ok(!env.sheets['Invoice lines'].slice(1).some(x => String(x[0]) === '505' && String(x[9]) === '103'), 'a 2024 line named like the project, from before it existed, is not taken off it');
 eq(P[104][c('Unbilled total')], 0, 'invoiced flat project is $0');
 eq(P[106][c('Unbilled total')], 105, '1.5h x $70 (task mode, start/end times)');
 const cl = {}; env.sheets['Clients'].slice(1).filter(x => x[0] !== '').forEach(x => { cl[x[1]] = x; });
@@ -81,7 +82,7 @@ eq(cl.Acme[CH.indexOf('Unbilled')], 2590, 'Acme unbilled');
 eq(cl.Beta[CH.indexOf('Unbilled')], 5145, 'Beta unbilled includes the no-project expense');
 eq(cl.Acme[CH.indexOf('Last invoice #')], '1003', 'Acme last invoice');
 eq(cl.Acme[CH.indexOf('Invoiced this year')], 1200 + (F.LAST_MONTH.slice(0, 4) === today.slice(0, 4) ? 1000 : 0), 'Acme invoiced this year (before tax)');
-eq(cl.Beta[CH.indexOf('Last invoice date')], '', 'void invoice ignored');
+eq(cl.Beta[CH.indexOf('Last invoice #')], '0900', 'void and draft invoices ignored for last invoice');
 
 console.log('dashboard');
 let d = api('dashboard', { token: T }).data;

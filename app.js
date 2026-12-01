@@ -19,9 +19,10 @@ var App = (function () {
   var DAY = 86400000;
   var METHODS = ['once', 'monthly', 'milestones', 'hold'];
   // Bump VERSION (and PAGE_VERSION in index.html) with every update, newest first in UPDATES.
-  var VERSION = '1.5';
-  var RULES = 4;          // bump when the unbilled math changes, so old numbers get re-synced right away
+  var VERSION = '1.6';
+  var RULES = 5;          // bump when the unbilled math changes, so old numbers get re-synced right away
   var UPDATES = [
+    ['1.6', 'Dec 1, 2026', 'Fix: an invoice line is only matched by name to a project that already existed then (created no more than a month after the invoice), so old bills for an earlier project with the same name no longer come off a new project.'],
     ['1.5', 'Dec 1, 2026', 'Billed so far per project, from Paymo invoice lines (matched by Paymo link, project name, task name, or the client\'s only open project). Flat-rate projects subtract what was already billed. Lines that can\'t be matched wait on an Unmatched billing list.'],
     ['1.4', 'Dec 1, 2026', 'Billed vs target by month, from your Paymo invoices. A planned bill not billed by the end of its month is marked missed: the month keeps it as a missed target, and the project asks for a new date.'],
     ['1.3', 'Dec 1, 2026', 'When an update changes how unbilled is counted, the numbers re-sync from Paymo by themselves, and the page warns until they do.'],
@@ -465,7 +466,12 @@ var App = (function () {
       var sum = its.reduce(function (a, it) { return a + n_(it.price_unit) * n_(it.quantity); }, 0);
       var billed = n_(inv.total) - n_(inv.tax_amount) - n_(inv.tax2_amount);
       var scale = sum ? billed / sum : 1;
-      var day = String(inv.date).slice(0, 10), cands = byClient[inv.client_id] || [];
+      var day = String(inv.date).slice(0, 10);
+      // a line can only be for a project that existed then (deposits may come up to a month before it's set up)
+      var cands = (byClient[inv.client_id] || []).filter(function (p) {
+        var made = String(p.created_on || '').slice(0, 10);
+        return !made || day >= addMonths_(made, -1);
+      });
       its.forEach(function (it) {
         var amt = money_(n_(it.price_unit) * n_(it.quantity) * scale);
         if (!amt) return;
@@ -482,7 +488,8 @@ var App = (function () {
           cands.forEach(function (p) {
             var w = words_(p.name);
             if (w.trim().length < 3 || text.indexOf(w) < 0) return;
-            if (!best || w.length > words_(best.name).length || (w.length === words_(best.name).length && p.active !== false && best.active === false)) best = p;
+            var bw = best ? words_(best.name).length : 0;
+            if (!best || w.length > bw || (w.length === bw && String(p.created_on || '') > String(best.created_on || ''))) best = p;   // same name: the newest that existed
           });
           if (best) m = { p: best, by: 'Project name' };
           else {
@@ -499,9 +506,8 @@ var App = (function () {
             if (pick) m = { p: hits[pick], by: 'Task name', task: hitTask[pick] ? flatTask(hitTask[pick]) : null };
             else if (!exp) {
               var opens = cands.filter(function (p) { return p.active !== false && p.billable; });
-              var made = opens.length === 1 ? String(opens[0].created_on || '').slice(0, 10) : '';
-              if (opens.length === 1 && (!made || day >= addMonths_(made, -1)))
-                m = { p: opens[0], by: 'Only open project' };
+              var allOpen = (byClient[inv.client_id] || []).filter(function (p) { return p.active !== false && p.billable; });
+              if (opens.length === 1 && allOpen.length === 1) m = { p: opens[0], by: 'Only open project' };
             }
           }
         }
