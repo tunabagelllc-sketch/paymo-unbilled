@@ -18,6 +18,13 @@ var App = (function () {
   var SESSION_DAYS = 90, PIN_MINUTES = 10, PIN_TRIES = 5, PINS_PER_HOUR = 5;
   var DAY = 86400000;
   var METHODS = ['once', 'monthly', 'milestones', 'hold'];
+  // Bump VERSION (and PAGE_VERSION in index.html) with every update, newest first in UPDATES.
+  var VERSION = '1.2';
+  var UPDATES = [
+    ['1.2', 'Dec 1, 2026', 'Version number and this list of updates, at the bottom of every page and in Settings.'],
+    ['1.1', 'Dec 1, 2026', 'Only open projects show. Projects archived in Paymo are left out, with their time and expenses.'],
+    ['1.0', 'Nov 30, 2026', 'First version: Paymo sync, unbilled by project and client, billing plans, forecast, PIN logins.']
+  ];
 
   var T = {
     'Projects': ['Paymo ID', 'Name', 'Client ID', 'Client', 'Active', 'Type', 'Hourly rate', 'Flat price',
@@ -179,7 +186,8 @@ var App = (function () {
     return read_('Users').rows.filter(function (r) { return r.Role === 'admin' && r.Status === 'approved'; })
       .map(function (r) { return norm_(r.Email); });
   }
-  function me_(u) { return { email: norm_(u.Email), name: String(u.Name || ''), role: u.Role }; }
+  function me_(u) { return { email: norm_(u.Email), name: String(u.Name || ''), role: u.Role, version: VERSION }; }
+  function version() { return { version: VERSION, updates: UPDATES }; }
 
   function authErr_() { return new Error('AUTH: Please log in again.'); }
 
@@ -658,7 +666,7 @@ var App = (function () {
   }
   function getSettings() {
     var s = settings_(), p = props_(), k = p.getProperty('PAYMO_KEY') || '';
-    return { months: s.months, oldDays: s.oldDays, every: s.every, key: k ? '••••' + k.slice(-4) : '',
+    return { months: s.months, oldDays: s.oldDays, every: s.every, key: k ? '••••' + k.slice(-4) : '', version: VERSION, updates: UPDATES,
              sync: syncInfo_(), siteUrl: appUrl_(),
              errors: read_('Log').rows.slice(-20).reverse().map(function (r) { return { time: fmt_(r.Time), msg: String(r.Message || '') }; }) };
   }
@@ -939,7 +947,7 @@ var App = (function () {
   }
 
   var PUBLIC = { requestPin: requestPin, verifyPin: verifyPin, clientError: clientError };
-  var USER = { whoami: whoami, logout: logout, dashboard: dashboard, project: project, savePlan: savePlan };
+  var USER = { whoami: whoami, version: version, logout: logout, dashboard: dashboard, project: project, savePlan: savePlan };
   var ADMIN = { listUsers: listUsers, addUser: addUser, setUser: setUser, removeUser: removeUser, signOutUser: signOutUser,
                 listLoginLog: listLoginLog, getSettings: getSettings, saveSettings: saveSettings, saveKey: saveKey, syncNow: syncNow };
 

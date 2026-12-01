@@ -169,4 +169,8 @@ ok(r.ok && r.data.months === 6 && r.data.every === 4, 'settings saved');
 eq(api('dashboard', { token: T }).data.months.length, 6, 'forecast now 6 months');
 ok(!api('saveSettings', { token: T, months: 6, oldDays: 30, every: 5 }).ok, 'odd sync interval refused');
 
+const fs = require('fs');
+const sv = fs.readFileSync(__dirname + '/../app.js', 'utf8').match(/var VERSION = '([^']+)'/)[1];
+const pv = fs.readFileSync(__dirname + '/../index.html', 'utf8').match(/const PAGE_VERSION = '([^']+)'/)[1];
+eq(pv, sv, 'page and server version numbers match');
 console.log('\n' + pass + ' passed');

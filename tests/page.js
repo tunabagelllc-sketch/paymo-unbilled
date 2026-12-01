@@ -141,6 +141,14 @@ const tab = (p, v) => $(p, `[data-view="${v}"]`);
   await click(p, '[data-sub="activity"]'); await wait(100);
   ok(/Login log/.test(text(p)) && /Logged in/.test(text(p)), 'login log');
 
+  console.log('version');
+  ok(/Version 1\.\d+/.test($(p, '.vfoot').textContent), 'version shown at the bottom of the page');
+  await click(p, '[data-sub="settings"]'); await wait(100);
+  ok(/This page is version/.test(text(p)) && /newest version/.test(text(p)) && /Only open projects/.test(text(p)), 'settings shows version and what changed');
+  await click(p, '#b-ver'); await wait(100);
+  ok(/Version and updates/.test(text(p)), 'tapping the version opens the update list');
+  ok(!/is out/.test(text(p)), 'no reload notice when page and server match');
+
   ok(p.errors.length === 0, 'no page errors: ' + p.errors.join(' | '));
   console.log('\n' + pass + ' passed');
   process.exit(0);

@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#1f4e79">
-<meta name="pu-version" content="2026-11-30.1">
+<meta name="pu-version" content="1.2">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Unbilled">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http:%2F%2Fwww.w3.org%2F2000%2Fsvg%22 viewBox=%220 0 24 24%22%3E%3Crect width=%2224%22 height=%2224%22 rx=%225%22 fill=%22%231f4e79%22%2F%3E%3Cpath d=%22M12.8 5v1.6c1.6.3 2.7 1.3 2.9 2.8h-2c-.1-.7-.8-1.2-1.9-1.2-1.2 0-1.8.5-1.8 1.1 0 .7.6 1 2.2 1.4 2.3.5 3.7 1.3 3.7 3.2 0 1.6-1.2 2.7-3.1 3V19h-1.6v-1.6c-1.9-.3-3.2-1.4-3.3-3.1h2c.1.8.9 1.4 2.1 1.4 1.3 0 2-.5 2-1.2s-.6-1.1-2.3-1.5c-2.1-.5-3.6-1.2-3.6-3.1 0-1.5 1.2-2.6 3-2.9V5z%22 fill=%22%23fff%22%2F%3E%3C%2Fsvg%3E">
@@ -126,6 +126,8 @@ details summary{cursor:pointer;font-weight:800;padding:6px 0}
 .ctrls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .loglist .item{align-items:flex-start}
 .loglist .when{font-size:13px;color:var(--mute);white-space:nowrap}
+.vfoot{text-align:center;font-size:13px;color:var(--mute);padding:18px 0 4px}.vfoot a{color:var(--mute)}
+.vlist{list-style:none;padding:0;margin:8px 0 0}.vlist li{border-top:1px solid var(--line);padding:10px 0}.vlist li:first-child{border-top:0}
 .syncline{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:14px;color:var(--mute);margin:-4px 0 10px}
 .syncline button{min-height:34px;padding:4px 12px;font-size:14px}
 .updbar{position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:1500;box-shadow:0 6px 20px rgba(0,0,0,.25)}
@@ -174,6 +176,7 @@ window.addEventListener('unhandledrejection', function (ev) { window.onerror('Un
 {
 // If this page is ever hosted outside Google (e.g. GitHub Pages), put the web app /exec link here.
 const API = '';
+const PAGE_VERSION = '1.2';   // keep in step with VERSION in app.js
 const KEY = 'pu_token';
 const S = { token: get(KEY), me: null, view: 'overview', data: {}, busy: false,
   login: { step: 'email', email: get('pu_email') || '', name: '' },
@@ -316,7 +319,13 @@ function shell(inner){
   return `<div class="bar" id="bar"><header><div class="logo">${logoSvg()}</div><h1>Paymo Unbilled</h1>
     <div class="who"><span class="mute nm">${esc(S.me.name || S.me.email)}</span><button id="b-out" class="tab">Log out</button></div></header>
     <nav>${tabs}</nav></div>${pending && admin && S.view !== 'users' ? `<div class="msg info">${pending} ${pending>1?'people are':'person is'} waiting for approval. <a href="#" id="go-users">Review</a></div>` : ''}
-    ${noteHtml()}${inner}`;
+    ${noteHtml()}${inner}${footer()}`;
+}
+function footer(){
+  const sv = S.me && S.me.version;
+  const stale = sv && sv !== PAGE_VERSION;
+  return `<footer class="vfoot">${stale ? `<div class="msg warn">Version ${esc(sv)} is out. <a href="#" data-reload="1">Reload the page</a> to get it.</div>` : ''}
+    <a href="#" id="b-ver">Version ${esc(PAGE_VERSION)}</a></footer>`;
 }
 
 function go(view, extra){
@@ -329,13 +338,15 @@ function render(){
   if (!S.me) { el.innerHTML = loginView(); bindLogin(); return; }
   const V = { overview: [overviewView, bindOverview], projects: [projectsView, bindProjects], clients: [clientsView, bindClients],
               forecast: [forecastView, bindForecast], project: [projectView, bindProject], settings: [settingsView, bindSettings],
-              users: [usersView, bindUsers], activity: [activityView, () => {}] }[S.view] || [overviewView, bindOverview];
+              users: [usersView, bindUsers], activity: [activityView, () => {}], version: [versionView, () => { const b = $('#b-vback'); if (b) b.onclick = () => go('overview'); }] }[S.view] || [overviewView, bindOverview];
   el.innerHTML = shell(V[0]());
   $$('[data-view]').forEach(b => b.onclick = () => go(b.dataset.view));
   $('#b-out').onclick = () => run($('#b-out'), async () => { try { await call('logout'); } catch(e){} signedOut(); });
   const gu = $('#go-users'); if (gu) gu.onclick = e => { e.preventDefault(); go('users'); };
   $$('[data-sub]').forEach(b => b.onclick = () => go(b.dataset.sub));
   const sn = $('#b-syncnow'); if (sn) sn.onclick = () => syncNow(sn);
+  const bv = $('#b-ver'); if (bv) bv.onclick = e => { e.preventDefault(); go('version'); };
+  $$('[data-reload]').forEach(a => a.onclick = e => { e.preventDefault(); try { window.top.location.reload(); } catch(x) { location.reload(); } });
   V[1]();
 }
 
@@ -349,6 +360,7 @@ async function load(view){
     if (view === 'users') S.data.users = await call('listUsers');
     if (view === 'activity') S.data.log = await call('listLoginLog');
     if (view === 'settings') S.data.settings = await call('getSettings');
+    if (view === 'version') { S.data.version = await call('version'); S.me.version = S.data.version.version; }
     if (S.me && S.me.role === 'admin' && view === 'overview' && !S.data.users) S.data.users = await call('listUsers');
     if (S.view === view) render();
   } catch(e){ if (S.me) note(e.message, 'err'); }
@@ -685,6 +697,7 @@ function settingsView(){
         <div><label for="s-old">Flag unbilled older than (days)</label><input id="s-old" type="number" min="1" value="${s.oldDays}"></div>
         <div><label for="s-every">Sync with Paymo</label><select id="s-every">${[1,2,4,6,8,12].map(h => `<option value="${h}" ${s.every===h?'selected':''}>Every ${h === 1 ? 'hour' : h + ' hours'}</option>`).join('')}</select></div></div>
       <div style="margin-top:12px"><button class="primary" id="b-set">Save settings</button></div></form></div>
+    <div class="card"><h2>Version</h2>${versionBody(s)}</div>
     <div class="card"><h2>Recent log</h2>${s.errors.length ? `<div class="scroll"><table><tbody>${s.errors.map(e => `<tr><td style="white-space:nowrap">${esc(e.time)}</td><td>${esc(e.msg)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="mute">Nothing yet.</p>'}</div>`;
 }
 function bindSettings(){
@@ -745,6 +758,17 @@ function activityView(){
   if (!l) return subnav() + spinner();
   return `${subnav()}<div class="card"><h2>Login log</h2><p class="small mute" style="margin-top:0">Latest first. Shows PINs sent, logins, wrong PINs, access requests and admin changes.</p>
     ${l.length ? `<div class="list loglist">${l.map(r => `<div class="item"><div class="grow"><b>${esc(r.event)}</b><div class="small mute">${esc(r.email)}${r.device ? ' · ' + esc(r.device) : ''}</div></div><div class="when">${esc(r.time.replace(/^(\w{3} \d+), \d{4}/, '$1'))}</div></div>`).join('')}</div>` : '<div class="empty">Nothing yet.</div>'}</div>`;
+}
+
+// ---------------- version ----------------
+function versionBody(v){
+  const stale = v.version !== PAGE_VERSION;
+  return `<p style="margin-top:0">This page is version <b>${esc(PAGE_VERSION)}</b>.${stale ? ` The newest is <b>${esc(v.version)}</b>: <a href="#" data-reload="1">reload the page</a> to get it.` : ' It\'s the newest version.'}</p>
+    <ul class="vlist">${(v.updates || []).map(u => `<li><b>${esc(u[0])}</b> <span class="mute small">${esc(u[1])}</span><div>${esc(u[2])}</div></li>`).join('')}</ul>`;
+}
+function versionView(){
+  const v = S.data.version;
+  return `<button class="link back" id="b-vback">‹ Back</button><div class="card"><h2>Version and updates</h2>${v ? versionBody(v) : '<div class="empty"><span class="spin"></span></div>'}</div>`;
 }
 
 // ---------------- start ----------------
