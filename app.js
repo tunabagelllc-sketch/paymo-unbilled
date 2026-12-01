@@ -20,9 +20,10 @@ var App = (function () {
   var METHODS = ['once', 'monthly', 'milestones', 'hold', 'bills'];
   var EVERY = [0, 1, 2, 3, 4, 6, 12];
   // Bump VERSION (and PAGE_VERSION in index.html) with every update, newest first in UPDATES.
-  var VERSION = '1.16';
+  var VERSION = '1.17';
   var RULES = 8;          // bump when the unbilled math changes, so old numbers get re-synced right away
   var UPDATES = [
+    ['1.17', 'Dec 1, 2026', 'Refresh button at the top of every page (works in the phone app too): pulls the latest from Paymo and reloads the numbers.'],
     ['1.16', 'Dec 1, 2026', 'Draft invoices now count as billed (Paymo already marks their time as billed). Syncing no longer blocks saving plans while it talks to Paymo.'],
     ['1.15', 'Dec 1, 2026', 'Browser tab icon, and an Android app (download from the GitHub release named "android").'],
     ['1.14', 'Dec 1, 2026', 'Expenses are left out completely: they never count as unbilled, and expense lines on invoices don\'t count as billed.'],
@@ -824,6 +825,13 @@ var App = (function () {
     logError('Paymo API key changed by ' + norm_(me.Email) + ' (company: ' + (co.name || '?') + ').');
     return { company: co.name || '', settings: getSettings() };
   }
+  /** Refresh button (any user): pull from Paymo now, unless that happened in the last minute. */
+  function refresh() {
+    var last = Number(props_().getProperty('LAST_SYNC') || 0);
+    if (Date.now() - last < 60000) return { fresh: true };
+    var s = syncPaymo(true);
+    return { stats: s };
+  }
   function syncNow() {
     var s = syncPaymo(true);
     return { stats: s, settings: getSettings() };
@@ -1330,7 +1338,7 @@ var App = (function () {
   }
 
   var PUBLIC = { requestPin: requestPin, verifyPin: verifyPin, clientError: clientError };
-  var USER = { whoami: whoami, version: version, setLineMatch: setLineMatch, setLineMatches: setLineMatches, logout: logout, dashboard: dashboard, project: project, savePlan: savePlan };
+  var USER = { refresh: refresh, whoami: whoami, version: version, setLineMatch: setLineMatch, setLineMatches: setLineMatches, logout: logout, dashboard: dashboard, project: project, savePlan: savePlan };
   var ADMIN = { listUsers: listUsers, addUser: addUser, setUser: setUser, removeUser: removeUser, signOutUser: signOutUser,
                 listLoginLog: listLoginLog, getSettings: getSettings, saveSettings: saveSettings, saveKey: saveKey, syncNow: syncNow };
 

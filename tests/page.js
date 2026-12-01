@@ -183,6 +183,9 @@ const tab = (p, v) => $(p, `[data-view="${v}"]`);
   await click(p, '[data-sub="activity"]'); await wait(100);
   ok(/Login log/.test(text(p)) && /Logged in/.test(text(p)), 'login log');
 
+  console.log('refresh');
+  await click(p, '#b-refresh'); await wait(150);
+  ok(/Already up to date with Paymo|Updated from Paymo/.test(text(p)), 'refresh button pulls from Paymo');
   console.log('version');
   ok(/Version 1\.\d+/.test($(p, '.vfoot').textContent), 'version shown at the bottom of the page');
   await click(p, '[data-sub="settings"]'); await wait(100);
