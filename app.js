@@ -20,9 +20,10 @@ var App = (function () {
   var METHODS = ['once', 'monthly', 'milestones', 'hold', 'bills'];
   var EVERY = [0, 1, 2, 3, 4, 6, 12];
   // Bump VERSION (and PAGE_VERSION in index.html) with every update, newest first in UPDATES.
-  var VERSION = '1.19';
+  var VERSION = '1.20';
   var RULES = 9;          // bump when the unbilled math changes, so old numbers get re-synced right away
   var UPDATES = [
+    ['1.20', 'Dec 1, 2026', 'Fix: project links now open the project in Paymo.'],
     ['1.19', 'Dec 1, 2026', 'Flat-rate tasks in hourly projects: every task is read from Paymo, billing on a task (by task name in the invoice line) comes off that task, and other billing on the project comes off its flat tasks. Projects show a Tasks list. Project names open the project in Paymo.'],
     ['1.18', 'Dec 1, 2026', 'Overview: "Still to bill this month" lists every project with a bill planned this month that isn\'t billed yet, with the amount left and the planned date.'],
     ['1.17', 'Dec 1, 2026', 'Refresh button at the top of every page (works in the phone app too): pulls the latest from Paymo and reloads the numbers.'],
@@ -70,7 +71,7 @@ var App = (function () {
     ['Forecast months', 12, 'How many months ahead the forecast shows (3 to 36).'],
     ['Old after (days)', 60, 'Flag a project when its oldest unbilled work is older than this.'],
     ['Sync every (hours)', 1, 'How often to pull from Paymo: 1, 2, 4, 6, 8 or 12.'],
-    ['Paymo project link', 'https://app.paymoapp.com/#Paymo.module.projectdetails/{id}', 'Opens a project in Paymo. {id} is replaced by the project number.']
+    ['Paymo project link', 'https://app.paymoapp.com/#/Paymo.Projects/{id}/overview', 'Opens a project in Paymo. {id} is replaced by the project number.']
   ];
 
   // ---------- sheet helpers ----------
@@ -827,6 +828,7 @@ var App = (function () {
     read_('Settings').rows.forEach(function (r) { map[r.Setting] = r.Value; });
     var every = Number(map['Sync every (hours)']) || 1;
     var link = String(map['Paymo project link'] || SETTINGS[3][1]);
+    if (link === 'https://app.paymoapp.com/#Paymo.module.projectdetails/{id}') link = SETTINGS[3][1];   // the first guess was wrong
     return { months: Math.min(36, Math.max(3, Number(map['Forecast months']) || 12)),
              oldDays: Number(map['Old after (days)']) || 60,
              every: [1, 2, 4, 6, 8, 12].indexOf(every) >= 0 ? every : 1,

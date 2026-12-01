@@ -264,7 +264,7 @@ eq(wa.tasks.map(t => [t.name, t.price, t.billed, t.left]), [['Alexandria, VA', 2
    'each flat task: price (even when set as the task rate), billed on it, and other project billing off the oldest task');
 eq(wa.unbilled, 2500, 'project unbilled = what is left on its flat tasks');
 eq(wa.lines.map(l => l.by).sort(), ['Only open project', 'Task name'], 'lines tied to the project (one by task name)');
-ok(/projectdetails\/\{id\}/.test(api('dashboard', { token: T }).data.paymoLink), 'Paymo link template sent to the page');
+eq(api('dashboard', { token: T }).data.paymoLink, 'https://app.paymoapp.com/#/Paymo.Projects/{id}/overview', 'Paymo link template sent to the page');
 r = api('saveSettings', { token: T, months: 12, oldDays: 60, every: 1, link: 'nope' });
 ok(!r.ok && /\{id\}/.test(r.error), 'bad Paymo link refused');
 r = api('saveSettings', { token: T, months: 12, oldDays: 60, every: 1, link: 'https://app.paymoapp.com/#Paymo.module.projects/{id}' });
