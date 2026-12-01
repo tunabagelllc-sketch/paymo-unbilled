@@ -20,9 +20,10 @@ var App = (function () {
   var METHODS = ['once', 'monthly', 'milestones', 'hold', 'bills'];
   var EVERY = [0, 1, 2, 3, 4, 6, 12];
   // Bump VERSION (and PAGE_VERSION in index.html) with every update, newest first in UPDATES.
-  var VERSION = '1.11';
+  var VERSION = '1.12';
   var RULES = 6;          // bump when the unbilled math changes, so old numbers get re-synced right away
   var UPDATES = [
+    ['1.12', 'Dec 1, 2026', 'Edit or delete any single expected bill, including one month of a repeating bill (change its amount or date, or skip it). A repeating bill no longer leaves a few cents for an extra month: tiny leftovers go on the last bill.'],
     ['1.11', 'Dec 1, 2026', 'Projects opens on "Needs plan": every project with an amount no bill covers yet, partly planned ones included, showing the amount still to plan. Tabs show counts; "Not planned" is now "Needs plan" everywhere.'],
     ['1.10', 'Dec 1, 2026', 'Unmatched billing: pick projects for many lines (or a whole invoice at once) and save them together. Saving is quick; the numbers refresh from Paymo in the background about a minute later.'],
     ['1.9', 'Dec 1, 2026', 'Adding a bill starts from what isn\'t planned yet (unbilled minus the bills already there), and the plan shows planned vs not planned yet.'],
@@ -887,6 +888,18 @@ var App = (function () {
         b.count = c;
       }
     } else { b.until = ''; }
+    // changes to single months of a repeating bill: { 'yyyy-mm-dd': { a: amount|null, d: newDate|'', skip: true|false } }
+    b.overrides = {};
+    if (b.every && x.overrides && typeof x.overrides === 'object') {
+      Object.keys(x.overrides).slice(0, 240).forEach(function (k) {
+        var o = x.overrides[k] || {}, key = dstr_(k);
+        if (!key) return;
+        var a = o.a === '' || o.a === null || o.a === undefined ? null : Number(String(o.a).replace(/[$,\s]/g, ''));
+        if (a !== null && (isNaN(a) || a < 0 || a > 1e9)) throw new Error(n + 'type the amount as a number.');
+        var oo = { a: a === null ? null : money_(a), d: dstr_(o.d), skip: !!o.skip };
+        if (oo.a !== null || oo.d || oo.skip) b.overrides[key] = oo;
+      });
+    }
     return b;
   }
 
@@ -971,13 +984,18 @@ var App = (function () {
         left -= amt;
         return;
       }
+      var ov = b.overrides || {};
       for (var i = 0; i < 240; i++) {
         if (b.until === 'count' && i >= b.count) break;
         if (b.until !== 'count' && left <= 0.005) break;
-        var d = addMonths_(b.date, i * b.every);
-        if (d.slice(0, 7) < cur) continue;
-        var a = b.until === 'count' ? each : Math.min(each, left);
-        out.push({ date: d, amount: a, label: b.label || '', bill: b.id, repeat: true });
+        var d = addMonths_(b.date, i * b.every), o = ov[d] || {};
+        if (o.skip) continue;
+        var when = o.d || d;
+        if (when.slice(0, 7) < cur) continue;
+        var a = o.a !== null && o.a !== undefined ? o.a : b.until === 'count' ? each : Math.min(each, left);
+        // don't leave a few cents for another month: put a tiny leftover on this bill
+        if (b.until !== 'count' && (o.a === null || o.a === undefined) && left - a > 0.005 && left - a < Math.max(1, each * 0.01)) a = left;
+        out.push({ date: when, amount: a, label: b.label || '', bill: b.id, key: d, repeat: true, changed: !!(o.a !== null && o.a !== undefined || o.d) });
         left -= a;
       }
     });
@@ -1228,7 +1246,7 @@ var App = (function () {
     p.version = VERSION;
     p.months = months;
     p.items = planItems_(plan, p.unbilled, months[months.length - 1], months[0]).map(function (it) {
-      return { date: it.date, amount: money_(it.amount), label: it.label || '', bill: it.bill, repeat: !!it.repeat };
+      return { date: it.date, amount: money_(it.amount), label: it.label || '', bill: it.bill, key: it.key || '', repeat: !!it.repeat, changed: !!it.changed };
     });
     p.timeRows = read_('Unbilled time').rows.filter(function (x) { return String(x['Project ID']) === id; }).map(function (x) {
       return { task: String(x.Task || ''), user: String(x.User || ''), month: mstr_(x.Month), hours: n_(x.Hours), rate: n_(x.Rate), amount: n_(x.Amount) };

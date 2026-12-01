@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#1f4e79">
-<meta name="pu-version" content="1.11">
+<meta name="pu-version" content="1.12">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Unbilled">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http:%2F%2Fwww.w3.org%2F2000%2Fsvg%22 viewBox=%220 0 24 24%22%3E%3Crect width=%2224%22 height=%2224%22 rx=%225%22 fill=%22%231f4e79%22%2F%3E%3Cpath d=%22M12.8 5v1.6c1.6.3 2.7 1.3 2.9 2.8h-2c-.1-.7-.8-1.2-1.9-1.2-1.2 0-1.8.5-1.8 1.1 0 .7.6 1 2.2 1.4 2.3.5 3.7 1.3 3.7 3.2 0 1.6-1.2 2.7-3.1 3V19h-1.6v-1.6c-1.9-.3-3.2-1.4-3.3-3.1h2c.1.8.9 1.4 2.1 1.4 1.3 0 2-.5 2-1.2s-.6-1.1-2.3-1.5c-2.1-.5-3.6-1.2-3.6-3.1 0-1.5 1.2-2.6 3-2.9V5z%22 fill=%22%23fff%22%2F%3E%3C%2Fsvg%3E">
@@ -138,6 +138,8 @@ details summary{cursor:pointer;font-weight:800;padding:6px 0}
 .chips .cnt{display:inline-block;min-width:20px;padding:0 6px;margin-left:4px;border-radius:999px;background:var(--gry);color:var(--mute);font-size:12px}
 .chips button.on .cnt{background:rgba(255,255,255,.25);color:inherit}
 .needsum{background:var(--ambbg);color:var(--ink);border-radius:12px;padding:12px 14px;margin:0 0 10px}.needsum b{color:var(--amb);font-size:18px}
+.ebills li{flex-wrap:wrap;align-items:center}.ebills .grow{flex:1 1 200px}.ebills .ctrls{display:flex;gap:6px;flex-basis:auto}
+.ebills .ctrls button{min-height:34px;padding:4px 10px;font-size:13px}.ebills li.eedit{display:block;background:var(--bg);border-radius:10px;padding:10px}
 .bform{border:1px solid var(--line);border-radius:12px;padding:12px;margin:4px 0 12px;background:var(--bg)}
 .more{margin-top:12px}
 .mrow{border-top:1px solid var(--line);padding:4px 0}.mrow:first-of-type{border-top:0}
@@ -195,7 +197,7 @@ window.addEventListener('unhandledrejection', function (ev) { window.onerror('Un
 {
 // If this page is ever hosted outside Google (e.g. GitHub Pages), put the web app /exec link here.
 const API = '';
-const PAGE_VERSION = '1.11';   // keep in step with VERSION in app.js
+const PAGE_VERSION = '1.12';   // keep in step with VERSION in app.js
 const KEY = 'pu_token';
 const S = { token: get(KEY), me: null, view: 'overview', data: {}, busy: false,
   login: { step: 'email', email: get('pu_email') || '', name: '' },
@@ -610,7 +612,7 @@ function bindForecast(){
 // ---------------- one project ----------------
 function draftFrom(plan){
   const p = plan || {};
-  return { form: null, notes: p.notes || '', holdDate: p.method === 'hold' ? p.date || '' : '' };
+  return { form: null, occ: null, notes: p.notes || '', holdDate: p.method === 'hold' ? p.date || '' : '' };
 }
 function projectView(){
   const p = S.proj;
@@ -647,9 +649,16 @@ function projectView(){
       <div class="facts">${facts.map(f => `<div><b>${f[0]}</b>${f[1]}</div>`).join('')}</div></div>
     ${p.missedItems && p.missedItems.length ? `<div class="msg err"><b>Missed.</b> ${p.missedItems.map(it => `${money(it.amount, 1)} planned for ${dlong(it.date)}${it.label ? ' (' + esc(it.label) + ')' : ''}`).join(', ')} wasn't billed by the end of that month. Pick a new date below. That month still shows it as a missed target.</div>` : ''}
     <div class="card"><h2>Billing plan</h2>${planEditor(D, p)}</div>
-    ${p.items.length && p.plan && p.plan.method !== 'hold' ? `<div class="card"><h2>Expected bills</h2><ul class="sched">${p.items.map(it => {
+    ${p.items.length && p.plan && p.plan.method !== 'hold' ? `<div class="card" id="expected"><h2>Expected bills</h2><ul class="sched ebills">${p.items.map((it, i) => {
       const missed = (p.missedItems || []).some(x => x.date === it.date && x.bill === it.bill);
-      return `<li><span>${dlong(it.date)}${it.label ? ' · ' + esc(it.label) : ''}${missed ? ' <span class="badge b-red">missed</span>' : ''}</span><b>${money(it.amount, 1)}</b></li>`; }).join('')}</ul>
+      if (D.occ && D.occ.i === i) return `<li class="eedit"><div class="row">
+          <div><label for="oc-d">Date</label><input type="date" id="oc-d" value="${esc(D.occ.d)}"></div>
+          <div><label for="oc-a">Amount</label><input id="oc-a" inputmode="decimal" value="${esc(D.occ.a)}"></div></div>
+          <div class="row" style="margin-top:8px"><button class="primary" id="oc-save">Save</button><button id="oc-cancel">Cancel</button>${it.repeat ? `<button class="link" data-series="${i}">Change the whole repeating bill</button>` : ''}</div></li>`;
+      const conf = S.confirm === 'idel:' + i;
+      return `<li><span class="grow">${dlong(it.date)}${it.label ? ' · ' + esc(it.label) : ''}${missed ? ' <span class="badge b-red">missed</span>' : ''}${it.changed ? ' <span class="badge b-gry">changed</span>' : ''}${it.repeat ? ' <span class="small mute">repeats</span>' : ''}</span><b>${money(it.amount, 1)}</b>
+        <span class="ctrls">${conf ? (it.repeat ? `<button class="danger" data-iskip="${i}">Skip this one</button><button class="danger" data-iall="${i}">Delete all repeats</button><button data-cancel="1">Keep</button>` : `<button class="danger" data-iall="${i}">Yes, delete</button><button data-cancel="1">Keep</button>`)
+          : `<button data-ie="${i}">Edit</button><button class="danger" data-idel="${i}">Delete</button>`}</span></li>`; }).join('')}</ul>
       ${p.notPlanned > 0 ? `<div class="msg warn">${money(p.notPlanned, 1)} of the unbilled isn't covered by these bills yet.</div>` : ''}</div>` : ''}
     ${p.lines && p.lines.length ? `<div class="card"><h2>Billed so far</h2><p class="small mute" style="margin-top:0">Invoice lines in Paymo for this project, before tax. ${p.type === 'Flat rate' ? 'These are taken off the flat price (expenses aren\'t).' : ''}</p>
       <div class="list">${p.lines.map(l => `<div class="item"><div class="grow"><b>${money(l.amount, 1)}</b> · ${esc(dshort(l.date))} · #${esc(l.number)}<div class="small">${esc(l.item)}</div><div class="small mute">Matched by: ${esc(l.by)}${l.expense ? ' · expense' : ''}</div></div>
@@ -689,11 +698,11 @@ function planEditor(D, p){
   const list = bills.map((b, i) => {
     const conf = S.confirm === 'bdel:' + i;
     return `<li class="bill"><div class="grow"><b>${esc(billAmount(b))}</b>${b.label ? ` <span class="badge b-blu">${esc(b.label)}</span>` : ''}<div class="small">${esc(billWhen(b))}</div></div>
-      <div class="ctrls">${conf ? `<button class="danger" data-bdel2="${i}">Yes, delete</button><button data-cancel="1">Keep</button>` : `<button data-bedit="${i}">Edit</button><button class="danger" data-bdel="${i}" aria-label="Delete bill">Delete</button>`}</div></li>`;
+      ${b.overrides && Object.keys(b.overrides).length ? `<div class="ctrls"><span class="small mute">${Object.keys(b.overrides).length} month${Object.keys(b.overrides).length === 1 ? '' : 's'} changed</span><button data-breset="${i}">Undo month changes</button></div>` : ''}</li>`;
   }).join('');
   return `${hold ? `<div class="msg warn">On hold${pl.date ? ', look at it again ' + dlong(pl.date) : ''}. The bills below are kept but left out of the forecast.</div>` : ''}
     ${bills.length && !hold ? `<p class="small" style="margin:0 0 6px">Planned <b>${money(p.unbilled - leftToPlan(p), 1)}</b> · not planned yet <b class="${leftToPlan(p) > 0 ? 'amb-t' : ''}">${money(leftToPlan(p), 1)}</b></p>` : ''}
-    ${bills.length ? `<ul class="bills">${list}</ul>` : `<p class="mute small" style="margin-top:0">No bills planned yet. The unbilled amount shows as "Not planned".</p>`}
+    ${bills.length ? `<ul class="bills">${list}</ul><p class="small mute" style="margin:-4px 0 10px">To change or delete a bill, use Edit or Delete next to it under Expected bills.</p>` : `<p class="mute small" style="margin-top:0">No bills planned yet. The unbilled amount shows as "Needs plan".</p>`}
     ${D.form ? billForm(D.form, p) : `<button class="primary" id="b-badd">+ Add a bill</button>`}
     <details class="more" ${hold || D.notes ? 'open' : ''}><summary>On hold and notes</summary>
       <label class="opt"><input type="checkbox" id="ph-hold" ${hold ? 'checked' : ''}> On hold: leave this project out of the forecast</label>
@@ -799,10 +808,42 @@ function bindProject(){
   const sv = $('#fb-save'); if (sv) sv.onclick = () => {
     readDraft();
     const f = S.draft.form, list = bills();
-    const nb = { id: f.id, date: f.date, kind: f.kind, value: f.kind === 'rest' ? null : String(f.value).replace(/[$,%\s]/g, ''), every: f.every, until: f.until, count: f.count, label: f.label };
+    const nb = { id: f.id, date: f.date, kind: f.kind, value: f.kind === 'rest' ? null : String(f.value).replace(/[$,%\s]/g, ''), every: f.every, until: f.until, count: f.count, label: f.label, overrides: f.overrides || {} };
     if (f.idx < 0) list.push(nb); else list[f.idx] = nb;
     save(sv, list, isHold(), f.idx < 0 ? 'Bill added.' : 'Bill saved.');
   };
+  const items = () => S.proj.items || [];
+  const billIdx = it => bills().findIndex(x => x.id === it.bill);
+  const openForm = i => {
+    const bl = bills()[i];
+    S.draft.form = { idx: i, id: bl.id, date: bl.date, kind: bl.kind, value: bl.value == null ? '' : bl.value, every: bl.every || 0, until: bl.until || 'done', count: bl.count || '', label: bl.label || '', overrides: bl.overrides };
+    S.draft.occ = null; render();
+    const f = $('.bform'); if (f && f.scrollIntoView) f.scrollIntoView({ block: 'center' });
+  };
+  $$('[data-ie]').forEach(x => x.onclick = () => {
+    readDraft();
+    const it = items()[+x.dataset.ie];
+    if (!it.repeat) return openForm(billIdx(it));
+    S.draft.occ = { i: +x.dataset.ie, a: String(it.amount), d: it.date }; S.confirm = null; render();
+  });
+  const oc = $('#oc-cancel'); if (oc) oc.onclick = () => { S.draft.occ = null; render(); };
+  $$('[data-series]').forEach(x => x.onclick = () => openForm(billIdx(items()[+x.dataset.series])));
+  const os = $('#oc-save'); if (os) os.onclick = () => {
+    const it = items()[S.draft.occ.i], list = bills(), bi = billIdx(it), b = list[bi];
+    const a = $('#oc-a').value.replace(/[$,\s]/g, ''), d = $('#oc-d').value;
+    b.overrides = Object.assign({}, b.overrides || {});
+    b.overrides[it.key] = { a: a === '' ? null : a, d: d && d !== it.key ? d : '', skip: false };
+    S.draft.occ = null;
+    save(os, list, isHold(), 'Bill changed.');
+  };
+  $$('[data-idel]').forEach(x => x.onclick = () => { readDraft(); S.draft.occ = null; S.confirm = 'idel:' + x.dataset.idel; render(); });
+  $$('[data-iskip]').forEach(x => x.onclick = () => {
+    const it = items()[+x.dataset.iskip], list = bills(), b = list[billIdx(it)];
+    b.overrides = Object.assign({}, b.overrides || {}); b.overrides[it.key] = { a: null, d: '', skip: true };
+    save(x, list, isHold(), 'Skipped that one.');
+  });
+  $$('[data-iall]').forEach(x => x.onclick = () => { const list = bills(); list.splice(billIdx(items()[+x.dataset.iall]), 1); save(x, list, isHold(), 'Bill deleted.'); });
+  $$('[data-breset]').forEach(x => x.onclick = () => { const list = bills(); list[+x.dataset.breset].overrides = {}; save(x, list, isHold(), 'Month changes undone.'); });
   $$('[data-bdel]').forEach(x => x.onclick = () => { readDraft(); S.confirm = 'bdel:' + x.dataset.bdel; render(); });
   $$('[data-cancel]').forEach(x => x.onclick = () => { S.confirm = null; render(); });
   $$('[data-bdel2]').forEach(x => x.onclick = () => { const list = bills(); list.splice(+x.dataset.bdel2, 1); save(x, list, isHold(), 'Bill deleted.'); });

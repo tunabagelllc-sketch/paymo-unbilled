@@ -141,13 +141,24 @@ const tab = (p, v) => $(p, `[data-view="${v}"]`);
   ok($$(p, '.bills li').length === 2 && /Deposit/.test($$(p, '.bills li')[0].textContent), 'second bill added, first one kept');
   ok($(p, '.sched').children.length === 5 && /\$400\.00/.test(text(p)), 'monthly now ends with $400 after the deposit');
   // edit, then delete
-  await click(p, '[data-bedit="0"]');
-  ok($(p, '#fb-value').value === '1000', 'edit opens the bill');
+  // change one month of the repeating bill
+  await click(p, '[data-ie="1"]');
+  ok($(p, '#oc-a') && $(p, '#oc-a').value === '1200', 'edit on a repeating month opens just that month');
+  $(p, '#oc-a').value = '1500';
+  await click(p, '#oc-save'); await wait(80);
+  ok(/Bill changed/.test(text(p)) && /\$1,500\.00/.test(text(p)) && /changed/.test($$(p, '.ebills li')[1].textContent), 'one month changed, marked');
+  await click(p, '[data-idel="2"]');
+  await click(p, '[data-iskip="2"]'); await wait(80);
+  ok(/Skipped that one/.test(text(p)) && /2 months changed/.test(text(p)), 'skipped a month');
+  await click(p, '[data-breset="1"]'); await wait(80);
+  ok(/Month changes undone/.test(text(p)) && !/months? changed/.test(text(p)), 'month changes undone');
+  await click(p, '[data-ie="0"]');
+  ok($(p, '#fb-value').value === '1000', 'edit on a one-time bill opens the bill');
   $(p, '#fb-value').value = '2000';
   await click(p, '#fb-save'); await wait(80);
   ok(/Bill saved/.test(text(p)) && /\$2,000/.test($$(p, '.bills li')[0].textContent), 'bill edited');
-  await click(p, '[data-bdel="0"]');
-  await click(p, '[data-bdel2="0"]'); await wait(80);
+  await click(p, '[data-idel="0"]');
+  await click(p, '[data-iall="0"]'); await wait(80);
   ok(/Bill deleted/.test(text(p)) && $$(p, '.bills li').length === 1, 'bill deleted');
   await click(p, '#ph-hold'); await wait(80);
   ok(/Put on hold/.test(text(p)) && /left out of the forecast/.test(text(p)) && $$(p, '.bills li').length === 1, 'on hold keeps the bill');

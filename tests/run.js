@@ -149,6 +149,14 @@ r = api('savePlan', { token: T, projectId: '103', plan: { method: 'bills', bills
 eq(r.data.plan.bills.map(b => b.label), ['Deposit', 'Monthly'], 'second bill added, first kept (sorted by date)');
 eq(r.data.plan.bills[1].id, first.id, 'first bill keeps its id');
 eq(r.data.items.map(i => i.amount), [1000, 1200, 1200, 1200, 400], 'monthly stops when the deposit + bills cover $5,000');
+// $1,666.66 a month on $5,000: no 2-cent bill at the end
+r = api('savePlan', { token: T, projectId: '103', plan: { method: 'bills', bills: [{ date: NEXT1, kind: 'amount', value: 1666.66, every: 1, until: 'done' }] } });
+eq(r.data.items.map(i => i.amount), [1666.66, 1666.66, 1666.68], 'a few cents left over go on the last bill');
+// change one month, skip another
+let rb = r.data.plan.bills[0];
+rb.overrides = { [NEXT1]: { a: 3000 }, [addMonths(NEXT1, 1)]: { skip: true } };
+r = api('savePlan', { token: T, projectId: '103', plan: { method: 'bills', bills: [rb] } });
+eq(r.data.items.map(i => [i.date, i.amount, i.changed]), [[NEXT1, 3000, true], [addMonths(NEXT1, 2), 1666.66, false], [addMonths(NEXT1, 3), 333.34, false]], 'one month changed, one skipped, rest follows');
 r = api('savePlan', { token: T, projectId: '103', plan: { method: 'bills', bills: [{ date: CUR + '-27', kind: 'pct', value: 30 }, { date: NEXT1, kind: 'rest' }] } });
 eq(r.data.items.map(i => i.amount), [1500, 3500], '30% now, everything left next month');
 r = api('savePlan', { token: T, projectId: '103', plan: { method: 'bills', bills: [{ date: NEXT1, kind: 'amount', value: 500, every: 3, until: 'count', count: 2 }] } });
