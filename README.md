@@ -11,7 +11,7 @@ Everything is done on the website: logging in, connecting Paymo, setting a billi
   - *Hourly projects:* time entries not yet on an invoice × the hourly rate. The rate follows the project's Paymo setting for which rate wins (person, task, project or company). Time on non-billable tasks is left out.
   - *Flat-rate projects:* the flat price, until Paymo marks the project invoiced.
   - *Flat-rate tasks* inside hourly projects: the task price, until invoiced.
-  - *Expenses* not yet invoiced.
+  - Expenses are left out completely (billed separately): never unbilled, and expense lines on invoices don't count as billed.
   - Only open projects count. Projects archived in Paymo are left out completely, along with their time and expenses.
 - **Per client:** the projects added up, plus the last invoice and what was invoiced this year.
 - **Billed so far, per project:** every Paymo invoice line (not draft or void, before tax) is tied to a project. The order is: your own pick, then Paymo's link (flat project, flat task, expense), then the project or task name in the line, then the client's only open project. A name only matches a project that existed when the invoice went out. Flat-rate projects and flat tasks subtract what's already been billed on them, so deposits come off the price. Lines that can't be matched go on an **Unmatched billing** list.

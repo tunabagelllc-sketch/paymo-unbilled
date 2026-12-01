@@ -68,8 +68,8 @@ eq(Object.keys(P).map(Number).sort(), [101, 102, 103, 104, 106], 'open billable 
 ok(!env.fetchLog.some(u => /entries project_id=109|tasks id in \(.*10/.test(u)), 'nothing fetched for archived projects');
 eq(P[101][c('Unbilled time')], 690, 'Acme Website time: 2h x $150 (user rate) + 3h x $130 (task rate)');
 eq(P[101][c('Unbilled hours')], 5, 'Acme Website: billed and non-billable time left out');
-eq(P[101][c('Unbilled flat')], 750, 'Acme Website: uninvoiced flat task counted, invoiced one not');
-eq(P[101][c('Unbilled expenses')], 250, 'Acme Website: uninvoiced expense');
+eq(P[101][c('Unbilled flat')], 1000, 'Acme Website: uninvoiced flat task counted, invoiced one not');
+eq(P[101][c('Unbilled expenses')], 0, 'expenses left out');
 eq(P[101][c('Unbilled total')], 1690, 'Acme Website total');
 eq(P[102][c('Unbilled total')], 900, 'Acme Retainer: project-rate mode, 10h x $90');
 eq(P[103][c('Unbilled total')], 5000, 'Beta Logo flat rate, time on it ignored');
@@ -79,15 +79,15 @@ eq(P[106][c('Unbilled total')], 105, '1.5h x $70 (task mode, start/end times)');
 const cl = {}; env.sheets['Clients'].slice(1).filter(x => x[0] !== '').forEach(x => { cl[x[1]] = x; });
 const CH = env.sheets['Clients'][0];
 eq(cl.Acme[CH.indexOf('Unbilled')], 2590, 'Acme unbilled');
-eq(cl.Beta[CH.indexOf('Unbilled')], 5145, 'Beta unbilled includes the no-project expense');
+eq(cl.Beta[CH.indexOf('Unbilled')], 5105, 'Beta unbilled leaves out the no-project expense');
 eq(cl.Acme[CH.indexOf('Last invoice #')], '1003', 'Acme last invoice');
 eq(cl.Acme[CH.indexOf('Invoiced this year')], 1200 + (F.LAST_MONTH.slice(0, 4) === today.slice(0, 4) ? 1000 : 0), 'Acme invoiced this year (before tax)');
 eq(cl.Beta[CH.indexOf('Last invoice #')], '0900', 'void and draft invoices ignored for last invoice');
 
 console.log('dashboard');
 let d = api('dashboard', { token: T }).data;
-eq(d.totals.unbilled, 7735, 'total unbilled');
-eq(d.totals.notPlanned, 7735, 'nothing planned yet');
+eq(d.totals.unbilled, 7695, 'total unbilled');
+eq(d.totals.notPlanned, 7695, 'nothing planned yet');
 eq(d.months.length, 12, '12 forecast months');
 eq(d.months[0], today.slice(0, 7), 'forecast starts this month');
 eq(d.projects[0].name, 'Beta Logo', 'biggest first');
@@ -124,7 +124,7 @@ d = api('dashboard', { token: T }).data;
 const t = d.totals, mi = m => d.months.indexOf(m.slice(0, 7));
 eq(t.overdue, 2500, 'total past due');
 eq(t.hold, 105, 'total on hold');
-eq(t.notPlanned, 40, 'only the no-project expense is unplanned');
+eq(t.notPlanned, 0, 'everything planned');
 eq(t.byMonth[mi(ONCE)] - (mi(ONCE) === mi(NEXT1) ? 2800 : 0), 1690, 'one-date amount lands in its month');
 eq(t.byMonth[mi(NEXT1)] - (mi(ONCE) === mi(NEXT1) ? 1690 : 0), 2800, 'next month: $300 retainer + $2,500 milestone');
 eq(t.byMonth[mi(addMonths(NEXT1, 2))], 300, 'third retainer bill');
@@ -238,6 +238,16 @@ eq(d.projects.find(p => p.id === '103').unbilled, 0, 'invoiced flat project: not
 r = api('savePlan', { token: T, projectId: '106', plan: { method: 'none' } });
 ok(r.ok && r.data.plan === null, 'plan removed');
 ok(env.sheets['Projections'].slice(1).filter(x => String(x[0]) === '106').length === 0, 'row deleted from Projections');
+
+console.log('expenses left out');
+F.data.invoices.push({ id: 9, client_id: 11, number: '1007', status: 'sent', date: CUR + '-04', total: 600,
+  invoiceitems: [{ id: 506, item: 'Acme Website', description: 'more design', price_unit: 400, quantity: 1 }, { id: 507, item: 'Stock photos', price_unit: 200, quantity: 1, expense_id: 1 }] });
+const before = api('dashboard', { token: T }).data.billed.find(m => m.month === CUR).billed;
+api('syncNow', { token: T });
+d = api('dashboard', { token: T }).data;
+eq(Math.round((d.billed.find(m => m.month === CUR).billed - before) * 100) / 100, 400, 'expense line on an invoice is not counted as billed');
+ok(!d.unmatched.some(u => u.itemId === '507'), 'expense line not asked to be matched');
+ok(!api('project', { token: T, id: '101' }).data.lines.some(l => l.itemId === '507'), 'expense line not in billed so far');
 
 console.log('timer');
 env.props.SYNC_RULES = '1';

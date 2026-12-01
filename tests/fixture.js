@@ -21,7 +21,7 @@ const data = {
   tasks: [   // what "billable=true" returns
     { id: 10, project_id: 109, name: 'Archived task', billable: true, flat_billing: false, price_per_hour: 50 },
     { id: 1, project_id: 101, name: 'Design', billable: true, flat_billing: false, price_per_hour: 130 },
-    { id: 2, project_id: 101, name: 'Hosting setup', billable: true, flat_billing: true, estimated_price: 750, invoiced: false, created_on: '2026-11-15T12:00:00Z' },
+    { id: 2, project_id: 101, name: 'Hosting setup', billable: true, flat_billing: true, estimated_price: 1000, invoiced: false, created_on: '2026-11-15T12:00:00Z' },
     { id: 3, project_id: 101, name: 'Domain', billable: true, flat_billing: true, estimated_price: 300, invoiced: true },
     { id: 4, project_id: 102, name: 'Monthly work', billable: true, flat_billing: false, price_per_hour: null }
   ],

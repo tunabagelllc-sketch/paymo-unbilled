@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#1f4e79">
-<meta name="pu-version" content="1.13">
+<meta name="pu-version" content="1.14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Unbilled">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http:%2F%2Fwww.w3.org%2F2000%2Fsvg%22 viewBox=%220 0 24 24%22%3E%3Crect width=%2224%22 height=%2224%22 rx=%225%22 fill=%22%231f4e79%22%2F%3E%3Cpath d=%22M12.8 5v1.6c1.6.3 2.7 1.3 2.9 2.8h-2c-.1-.7-.8-1.2-1.9-1.2-1.2 0-1.8.5-1.8 1.1 0 .7.6 1 2.2 1.4 2.3.5 3.7 1.3 3.7 3.2 0 1.6-1.2 2.7-3.1 3V19h-1.6v-1.6c-1.9-.3-3.2-1.4-3.3-3.1h2c.1.8.9 1.4 2.1 1.4 1.3 0 2-.5 2-1.2s-.6-1.1-2.3-1.5c-2.1-.5-3.6-1.2-3.6-3.1 0-1.5 1.2-2.6 3-2.9V5z%22 fill=%22%23fff%22%2F%3E%3C%2Fsvg%3E">
@@ -208,7 +208,7 @@ window.addEventListener('unhandledrejection', function (ev) { window.onerror('Un
 {
 // If this page is ever hosted outside Google (e.g. GitHub Pages), put the web app /exec link here.
 const API = '';
-const PAGE_VERSION = '1.13';   // keep in step with VERSION in app.js
+const PAGE_VERSION = '1.14';   // keep in step with VERSION in app.js
 const KEY = 'pu_token';
 const S = { token: get(KEY), me: null, view: 'overview', data: {}, busy: false,
   login: { step: 'email', email: get('pu_email') || '', name: '' },
@@ -660,7 +660,6 @@ function projectView(){
     p.type === 'Flat rate' && p.flatPrice != null ? ['Flat price', `${money(p.flatPrice, 1)}${p.billedSoFar ? `<div class="small mute">minus ${money(p.billedSoFar, 1)} billed so far</div>` : ''}`] : null,
     p.flat && p.type !== 'Flat rate' ? ['Flat-rate tasks', money(p.flat, 1)] : null,
     p.billedSoFar && p.type !== 'Flat rate' ? ['Billed so far', money(p.billedSoFar, 1)] : null,
-    p.expenses ? ['Expenses', money(p.expenses, 1)] : null,
     p.oldest ? ['Unbilled since', dlong(p.oldest)] : null,
     p.newest ? ['Latest unbilled', dlong(p.newest)] : null
   ].filter(Boolean);
@@ -695,7 +694,7 @@ function projectView(){
         <span class="ctrls">${conf ? (it.repeat ? `<button class="danger" data-iskip="${i}">Skip this one</button><button class="danger" data-iall="${i}">Delete all repeats</button><button data-cancel="1">Keep</button>` : `<button class="danger" data-iall="${i}">Yes, delete</button><button data-cancel="1">Keep</button>`)
           : `<button data-ie="${i}">Edit</button><button class="danger" data-idel="${i}">Delete</button>`}</span></li>`; }).join('')}</ul>
       ${p.notPlanned > 0 ? `<div class="msg warn">${money(p.notPlanned, 1)} of the unbilled isn't covered by these bills yet.</div>` : ''}</div>` : ''}
-    ${p.lines && p.lines.length ? `<div class="card"><h2>Billed so far</h2><p class="small mute" style="margin-top:0">Invoice lines in Paymo for this project, before tax. ${p.type === 'Flat rate' ? 'These are taken off the flat price (expenses aren\'t).' : ''}</p>
+    ${p.lines && p.lines.length ? `<div class="card"><h2>Billed so far</h2><p class="small mute" style="margin-top:0">Invoice lines in Paymo for this project, before tax. ${p.type === 'Flat rate' ? 'These are taken off the flat price.' : ''} Expenses are left out.</p>
       <div class="list">${p.lines.map(l => `<div class="item"><div class="grow"><b>${money(l.amount, 1)}</b> · ${esc(dshort(l.date))} · #${esc(l.number)}<div class="small">${esc(l.item)}</div><div class="small mute">Matched by: ${esc(l.by)}${l.expense ? ' · expense' : ''}</div></div>
         <div class="ctrls"><select data-line="${esc(l.itemId)}" aria-label="Project for this line">${lineOptions(p.options, p.id)}</select><button data-linesave="${esc(l.itemId)}" disabled>Move</button></div></div>`).join('')}</div></div>` : ''}
     ${p.targets && p.targets.length ? `<div class="card"><h2>Monthly targets</h2><p class="small mute" style="margin-top:0">What the plan had for each month. Past months are kept as they were.</p><ul class="sched">${p.targets.map(x => `<li><span>${mlabel(x.month)}</span><b>${money(x.amount, 1)}</b></li>`).join('')}</ul></div>` : ''}
@@ -703,7 +702,7 @@ function projectView(){
       <details open><summary>By month</summary>${tbl(byMonth, 'Month', mlabel)}</details>
       <details><summary>By person</summary>${tbl(byUser, 'Person')}</details>
       <details><summary>By task</summary>${tbl(byTask, 'Task')}</details></div>` : ''}
-    ${p.other.length ? `<div class="card"><h2>Flat rate and expenses</h2><table><thead><tr><th>Item</th><th>Date</th><th class="n">Amount</th></tr></thead><tbody>${p.other.map(o => `<tr><td>${esc(o.name)}<div class="small mute">${esc(o.kind)}</div></td><td>${esc(dshort(o.date))}</td><td class="n">${money(o.amount, 1)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
+    ${p.other.length ? `<div class="card"><h2>Flat rate</h2><table><thead><tr><th>Item</th><th>Date</th><th class="n">Amount</th></tr></thead><tbody>${p.other.map(o => `<tr><td>${esc(o.name)}<div class="small mute">${esc(o.kind)}</div></td><td>${esc(dshort(o.date))}</td><td class="n">${money(o.amount, 1)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
 }
 const EVERY_OPTS = [[0, "Doesn't repeat"], [1, 'Every month'], [2, 'Every 2 months'], [3, 'Every 3 months'], [6, 'Every 6 months'], [12, 'Every year']];
 function leftToPlan(p, skipBill){
