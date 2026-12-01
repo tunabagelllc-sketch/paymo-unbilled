@@ -14,11 +14,12 @@ Everything is done on the website: logging in, connecting Paymo, setting a billi
   - *Expenses* not yet invoiced.
   - Only open projects count. Projects archived in Paymo are left out completely, along with their time and expenses.
 - **Per client:** the projects added up, plus the last invoice and what was invoiced this year.
-- **Billing plan per project** (kept in the sheet, never touched by a sync):
-  - *One date:* bill everything unbilled (or a set amount) on a date.
-  - *Repeating:* every 1, 2, 3, 4, 6 or 12 months from a start date, either a set amount or the unbilled split over a number of bills.
-  - *Milestones:* dates with a percent of the unbilled or a set amount.
-  - *On hold:* left out of the forecast and shown on its own, with an optional date to look at it again.
+- **Billed so far, per project:** every Paymo invoice line (not draft or void, before tax) is tied to a project. The order is: your own pick, then Paymo's link (flat project, flat task, expense), then the project or task name in the line, then the client's only open project. A name only matches a project that existed when the invoice went out. Flat-rate projects and flat tasks subtract what's already been billed on them, so deposits come off the price. Lines that can't be matched go on an **Unmatched billing** list.
+- **Billing plan per project:** a list of bills you add one at a time. Adding a bill never changes the ones already there. Each bill has:
+  - a date
+  - an amount: a set amount, a percent of the unbilled, or "everything left" (whatever the earlier bills don't cover)
+  - optionally, a repeat: every 1, 2, 3, 6 or 12 months, until it's all billed (the last bill is what's left) or for a number of bills
+  - An **On hold** switch keeps the bills but leaves the project out of the forecast. The plans are kept in the sheet and are never touched by a sync.
 - **Billed vs target:** each month's billed amount comes from Paymo invoices (sent, viewed or paid, before tax). The target is what the billing plans had for that month. During the month, billing in Paymo never lowers it, and once the month ends it's locked. A planned bill still unbilled after its month ends is **missed**: the old month keeps it as a missed target, and the project asks for a new date.
 - **Forecast:** a month-by-month total by client or by project. Unbilled work no plan covers is **not planned**.
 - **Logins:** you enter your email and get a 6-digit PIN by email (10 minutes, 5 tries). A login lasts 90 days on each device and renews while it's used. Only approved people can log in. Someone new who tries is added as "waiting" and the admins get an email. Every PIN, login, wrong PIN and admin change is in the login log.
