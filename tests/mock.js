@@ -99,7 +99,7 @@ function makeEnv(opts) {
       newTrigger: (fn) => { const b = { timeBased: () => b, everyMinutes: (n) => { b.n = n; return b; }, everyHours: (n) => { b.h = n; return b; }, after: (ms) => { b.after = ms; return b; }, create: () => { const t = { getHandlerFunction: () => fn, n: b.n, h: b.h, after: b.after, getUniqueId: () => 'trig' + (++trigSeq) }; const id = t.getUniqueId(); t.getUniqueId = () => id; triggers.push(t); return t; } }; return b; },
       getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/TEST/exec' }) },
     Session: { getEffectiveUser: () => ({ getEmail: () => 'tunabagelllc@gmail.com' }) },
-    HtmlService: { createHtmlOutput: (h) => { const o = { html: h, setTitle: () => o, addMetaTag: () => o, setXFrameOptionsMode: () => o }; return o; }, XFrameOptionsMode: { DEFAULT: 'D' } },
+    HtmlService: { createHtmlOutput: (h) => { const o = { html: h, setTitle: () => o, addMetaTag: () => o, setXFrameOptionsMode: () => o, setFaviconUrl: (u) => { o.favicon = u; return o; } }; return o; }, XFrameOptionsMode: { DEFAULT: 'D' } },
     ContentService: { createTextOutput: (t) => { const o = { text: t, setMimeType: () => o }; return o; }, MimeType: { JSON: 'json' } },
     Logger: { log: () => {} }
   };

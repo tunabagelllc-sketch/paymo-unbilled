@@ -20,9 +20,10 @@ var App = (function () {
   var METHODS = ['once', 'monthly', 'milestones', 'hold', 'bills'];
   var EVERY = [0, 1, 2, 3, 4, 6, 12];
   // Bump VERSION (and PAGE_VERSION in index.html) with every update, newest first in UPDATES.
-  var VERSION = '1.14';
+  var VERSION = '1.15';
   var RULES = 7;          // bump when the unbilled math changes, so old numbers get re-synced right away
   var UPDATES = [
+    ['1.15', 'Dec 1, 2026', 'Browser tab icon, and an Android app (download from the GitHub release named "android").'],
     ['1.14', 'Dec 1, 2026', 'Expenses are left out completely: they never count as unbilled, and expense lines on invoices don\'t count as billed.'],
     ['1.13', 'Dec 1, 2026', 'Forecast: the billing forecast table is first; Billed vs target is below it with a bar chart (target vs billed per month, green when hit, red when missed), from this month on.'],
     ['1.12', 'Dec 1, 2026', 'Edit or delete any single expected bill, including one month of a repeating bill (change its amount or date, or skip it). A repeating bill no longer leaves a few cents for an extra month: tiny leftovers go on the last bill.'],
@@ -1319,6 +1320,7 @@ var App = (function () {
     return HtmlService.createHtmlOutput(html)
       .setTitle(NAME)
       .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
+      .setFaviconUrl('https://raw.githubusercontent.com/tunabagelllc-sketch/paymo-unbilled/main/icons/favicon.png')
       .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
   }
 
