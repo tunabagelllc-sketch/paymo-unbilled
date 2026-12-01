@@ -143,6 +143,11 @@ ok(r.ok && r.data.plan === null, 'plan removed');
 ok(env.sheets['Projections'].slice(1).filter(x => String(x[0]) === '106').length === 0, 'row deleted from Projections');
 
 console.log('timer');
+env.props.SYNC_RULES = '1';
+ok(api('dashboard', { token: T }).data.sync.outdated === true, 'numbers from older rules are flagged');
+fresh();
+ok(C.syncPaymo({}).projects === 5, 'timer re-syncs right away when the rules changed');
+ok(api('dashboard', { token: T }).data.sync.outdated === false, 'flag clears after the sync');
 fresh();
 ok(/Not time yet/.test(String(C.syncPaymo({}))), 'timer skips when the last sync is recent');
 env.props.LAST_SYNC = String(Date.now() - 2 * 3600000);

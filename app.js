@@ -19,8 +19,10 @@ var App = (function () {
   var DAY = 86400000;
   var METHODS = ['once', 'monthly', 'milestones', 'hold'];
   // Bump VERSION (and PAGE_VERSION in index.html) with every update, newest first in UPDATES.
-  var VERSION = '1.2';
+  var VERSION = '1.3';
+  var RULES = 2;          // bump when the unbilled math changes, so old numbers get re-synced right away
   var UPDATES = [
+    ['1.3', 'Dec 1, 2026', 'When an update changes how unbilled is counted, the numbers re-sync from Paymo by themselves, and the page warns until they do.'],
     ['1.2', 'Dec 1, 2026', 'Version number and this list of updates, at the bottom of every page and in Settings.'],
     ['1.1', 'Dec 1, 2026', 'Only open projects show. Projects archived in Paymo are left out, with their time and expenses.'],
     ['1.0', 'Nov 30, 2026', 'First version: Paymo sync, unbilled by project and client, billing plans, forecast, PIN logins.']
@@ -622,6 +624,7 @@ var App = (function () {
     p.setProperty('LAST_SYNC', String(Date.now()));
     p.setProperty('LAST_SYNC_STATS', JSON.stringify(stats));
     p.setProperty('COMPANY', String(company.name || ''));
+    p.setProperty('SYNC_RULES', String(RULES));
     p.deleteProperty('LAST_ERROR');
     return stats;
   }
@@ -632,7 +635,8 @@ var App = (function () {
     if (!p.getProperty('PAYMO_KEY')) { if (force === true) paymoKey_(); return 'No Paymo API key yet.'; }
     if (force !== true) {
       var every = settings_().every, last = Number(p.getProperty('LAST_SYNC') || 0);
-      if (Date.now() - last < every * 3600000 - 5 * 60000) return 'Not time yet.';
+      var stale = Number(p.getProperty('SYNC_RULES') || 0) !== RULES;
+      if (!stale && Date.now() - last < every * 3600000 - 5 * 60000) return 'Not time yet.';
     }
     var lock = LockService.getScriptLock();
     if (!lock.tryLock(5000)) return 'A sync is already running.';
@@ -662,7 +666,8 @@ var App = (function () {
     var p = props_(), last = Number(p.getProperty('LAST_SYNC') || 0), stats = {};
     try { stats = JSON.parse(p.getProperty('LAST_SYNC_STATS') || '{}'); } catch (e) {}
     return { last: last ? fmt_(new Date(last)) : '', lastMs: last, stats: stats, error: p.getProperty('LAST_ERROR') || '',
-             company: p.getProperty('COMPANY') || '', hasKey: !!p.getProperty('PAYMO_KEY') };
+             company: p.getProperty('COMPANY') || '', hasKey: !!p.getProperty('PAYMO_KEY'),
+             outdated: !!last && Number(p.getProperty('SYNC_RULES') || 0) !== RULES };
   }
   function getSettings() {
     var s = settings_(), p = props_(), k = p.getProperty('PAYMO_KEY') || '';
