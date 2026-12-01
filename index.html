@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#1f4e79">
-<meta name="pu-version" content="1.6">
+<meta name="pu-version" content="1.7">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Unbilled">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http:%2F%2Fwww.w3.org%2F2000%2Fsvg%22 viewBox=%220 0 24 24%22%3E%3Crect width=%2224%22 height=%2224%22 rx=%225%22 fill=%22%231f4e79%22%2F%3E%3Cpath d=%22M12.8 5v1.6c1.6.3 2.7 1.3 2.9 2.8h-2c-.1-.7-.8-1.2-1.9-1.2-1.2 0-1.8.5-1.8 1.1 0 .7.6 1 2.2 1.4 2.3.5 3.7 1.3 3.7 3.2 0 1.6-1.2 2.7-3.1 3V19h-1.6v-1.6c-1.9-.3-3.2-1.4-3.3-3.1h2c.1.8.9 1.4 2.1 1.4 1.3 0 2-.5 2-1.2s-.6-1.1-2.3-1.5c-2.1-.5-3.6-1.2-3.6-3.1 0-1.5 1.2-2.6 3-2.9V5z%22 fill=%22%23fff%22%2F%3E%3C%2Fsvg%3E">
@@ -126,6 +126,10 @@ details summary{cursor:pointer;font-weight:800;padding:6px 0}
 .ctrls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .loglist .item{align-items:flex-start}
 .loglist .when{font-size:13px;color:var(--mute);white-space:nowrap}
+.bills{list-style:none;padding:0;margin:0 0 12px}.bills li{display:flex;gap:10px;flex-wrap:wrap;align-items:center;border-top:1px solid var(--line);padding:10px 0}
+.bills li:first-child{border-top:0}.bills .grow{flex:1 1 200px}.bills .ctrls button{min-height:38px;padding:6px 12px;font-size:14px}
+.bform{border:1px solid var(--line);border-radius:12px;padding:12px;margin:4px 0 12px;background:var(--bg)}
+.more{margin-top:12px}
 .mrow{border-top:1px solid var(--line);padding:4px 0}.mrow:first-of-type{border-top:0}
 .mrow summary{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 0;list-style:none}
 .mrow summary::-webkit-details-marker{display:none}
@@ -181,7 +185,7 @@ window.addEventListener('unhandledrejection', function (ev) { window.onerror('Un
 {
 // If this page is ever hosted outside Google (e.g. GitHub Pages), put the web app /exec link here.
 const API = '';
-const PAGE_VERSION = '1.6';   // keep in step with VERSION in app.js
+const PAGE_VERSION = '1.7';   // keep in step with VERSION in app.js
 const KEY = 'pu_token';
 const S = { token: get(KEY), me: null, view: 'overview', data: {}, busy: false,
   login: { step: 'email', email: get('pu_email') || '', name: '' },
@@ -391,18 +395,21 @@ function syncLine(d){
 }
 
 // ---------------- plan text ----------------
+function everyText(n){ return n === 1 ? 'Monthly' : n === 12 ? 'Yearly' : 'Every ' + n + ' months'; }
+function billAmount(b){ return b.kind === 'rest' ? 'Everything left' : b.kind === 'pct' ? (+b.value) + '% of unbilled' : money(b.value); }
+function billWhen(b, short){
+  const d = short ? dshort(b.date) : dlong(b.date);
+  if (!b.every) return 'on ' + d;
+  return everyText(b.every) + ' from ' + d + (b.until === 'count' ? ', ' + b.count + ' bill' + (b.count === 1 ? '' : 's') : ", until it's all billed");
+}
 function planText(p){
   const pl = p.plan;
   if (!pl) return '';
   if (pl.method === 'hold') return 'On hold' + (pl.date ? ' · look again ' + dshort(pl.date) : '');
-  if (pl.method === 'once') return (pl.amount == null ? 'Bill everything' : 'Bill ' + money(pl.amount)) + ' on ' + dshort(pl.date);
-  if (pl.method === 'monthly') {
-    const every = pl.every === 1 ? 'Monthly' : pl.every === 12 ? 'Yearly' : 'Every ' + pl.every + ' months';
-    const amt = pl.amount != null ? money(pl.amount) : 'split in ' + pl.count;
-    return every + ' · ' + amt + ' from ' + dshort(pl.date) + (pl.count && pl.amount != null ? ' · ' + pl.count + ' bills' : '');
-  }
-  if (pl.method === 'milestones') return pl.milestones.length + ' milestone' + (pl.milestones.length > 1 ? 's' : '');
-  return '';
+  const b = pl.bills || [];
+  if (!b.length) return '';
+  if (b.length === 1) return billAmount(b[0]) + ' ' + billWhen(b[0], true);
+  return b.length + ' bills planned';
 }
 function planBadges(p){
   const out = [];
@@ -574,10 +581,7 @@ function bindForecast(){
 // ---------------- one project ----------------
 function draftFrom(plan){
   const p = plan || {};
-  return { method: p.method || 'none', date: p.date || '', every: p.every || 1, count: p.count == null ? '' : p.count,
-           amount: p.amount == null ? '' : p.amount, all: p.method === 'once' ? p.amount == null : true,
-           milestones: (p.milestones || []).map(m => ({ date: m.date, unit: m.pct != null ? 'pct' : 'amt', val: m.pct != null ? m.pct : m.amount, label: m.label || '' })),
-           notes: p.notes || '' };
+  return { form: null, notes: p.notes || '', holdDate: p.method === 'hold' ? p.date || '' : '' };
 }
 function projectView(){
   const p = S.proj;
@@ -615,9 +619,9 @@ function projectView(){
     ${p.missedItems && p.missedItems.length ? `<div class="msg err"><b>Missed.</b> ${p.missedItems.map(it => `${money(it.amount, 1)} planned for ${dlong(it.date)}${it.label ? ' (' + esc(it.label) + ')' : ''}`).join(', ')} wasn't billed by the end of that month. Pick a new date below. That month still shows it as a missed target.</div>` : ''}
     <div class="card"><h2>Billing plan</h2>${planEditor(D, p)}</div>
     ${p.items.length && p.plan && p.plan.method !== 'hold' ? `<div class="card"><h2>Expected bills</h2><ul class="sched">${p.items.map(it => {
-      const missed = (p.missedItems || []).some(x => x.date === it.date);
+      const missed = (p.missedItems || []).some(x => x.date === it.date && x.bill === it.bill);
       return `<li><span>${dlong(it.date)}${it.label ? ' · ' + esc(it.label) : ''}${missed ? ' <span class="badge b-red">missed</span>' : ''}</span><b>${money(it.amount, 1)}</b></li>`; }).join('')}</ul>
-      ${p.notPlanned > 0 ? `<div class="msg warn">${money(p.notPlanned, 1)} of the unbilled isn't covered by this plan.</div>` : ''}</div>` : ''}
+      ${p.notPlanned > 0 ? `<div class="msg warn">${money(p.notPlanned, 1)} of the unbilled isn't covered by these bills yet.</div>` : ''}</div>` : ''}
     ${p.lines && p.lines.length ? `<div class="card"><h2>Billed so far</h2><p class="small mute" style="margin-top:0">Invoice lines in Paymo for this project, before tax. ${p.type === 'Flat rate' ? 'These are taken off the flat price (expenses aren\'t).' : ''}</p>
       <div class="list">${p.lines.map(l => `<div class="item"><div class="grow"><b>${money(l.amount, 1)}</b> · ${esc(dshort(l.date))} · #${esc(l.number)}<div class="small">${esc(l.item)}</div><div class="small mute">Matched by: ${esc(l.by)}${l.expense ? ' · expense' : ''}</div></div>
         <div class="ctrls"><select data-line="${esc(l.itemId)}" aria-label="Project for this line">${lineOptions(p.options, p.id)}</select><button data-linesave="${esc(l.itemId)}" disabled>Move</button></div></div>`).join('')}</div></div>` : ''}
@@ -628,55 +632,53 @@ function projectView(){
       <details><summary>By task</summary>${tbl(byTask, 'Task')}</details></div>` : ''}
     ${p.other.length ? `<div class="card"><h2>Flat rate and expenses</h2><table><thead><tr><th>Item</th><th>Date</th><th class="n">Amount</th></tr></thead><tbody>${p.other.map(o => `<tr><td>${esc(o.name)}<div class="small mute">${esc(o.kind)}</div></td><td>${esc(dshort(o.date))}</td><td class="n">${money(o.amount, 1)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
 }
-const METHOD_LABELS = [['once','One date'],['monthly','Repeating'],['milestones','Milestones'],['hold','On hold'],['none','No plan']];
+const EVERY_OPTS = [[0, "Doesn't repeat"], [1, 'Every month'], [2, 'Every 2 months'], [3, 'Every 3 months'], [6, 'Every 6 months'], [12, 'Every year']];
+function billForm(f, p){
+  const rep = +f.every > 0;
+  const kinds = [['amount', 'A set amount'], ['pct', 'A percent of the unbilled']].concat(rep ? [] : [['rest', 'Everything left']]);
+  return `<div class="bform"><h3 style="margin-top:0">${f.idx < 0 ? 'Add a bill' : 'Edit bill'}</h3>
+    <div class="row">
+      <div><label for="fb-date">${rep ? 'First bill' : 'Bill date'}</label><input type="date" id="fb-date" value="${esc(f.date)}"></div>
+      <div><label for="fb-every">Repeats</label><select id="fb-every">${EVERY_OPTS.map(o => `<option value="${o[0]}" ${+f.every === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></div></div>
+    <div class="row">
+      <div><label for="fb-kind">How much</label><select id="fb-kind">${kinds.map(o => `<option value="${o[0]}" ${f.kind === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></div>
+      ${f.kind === 'rest' ? '' : `<div><label for="fb-value">${f.kind === 'pct' ? 'Percent' : rep ? 'Amount each bill' : 'Amount'}</label><input id="fb-value" inputmode="decimal" value="${esc(f.value)}" placeholder="${f.kind === 'pct' ? 'e.g. 50' : 'e.g. 12,000'}"></div>`}</div>
+    ${rep ? `<div class="row">
+      <div><label for="fb-until">Until</label><select id="fb-until"><option value="done" ${f.until !== 'count' ? 'selected' : ''}>It's all billed</option><option value="count" ${f.until === 'count' ? 'selected' : ''}>A number of bills</option></select></div>
+      ${f.until === 'count' ? `<div><label for="fb-count">Number of bills</label><input id="fb-count" inputmode="numeric" value="${esc(f.count)}"></div>` : ''}</div>` : ''}
+    <label for="fb-label">Label <span class="mute small">(optional)</span></label><input id="fb-label" value="${esc(f.label)}" placeholder="e.g. Deposit, Final, Phase 2">
+    <p class="small mute">${f.kind === 'pct' ? `Percent of what's unbilled now (${money(p.unbilled, 1)}).` : f.kind === 'rest' ? `Whatever is still unbilled after the earlier bills (now ${money(p.unbilled, 1)} in total).` : rep && f.until !== 'count' ? `Repeats until the ${money(p.unbilled, 1)} unbilled is covered. The last bill is whatever is left.` : ''}</p>
+    <div class="row"><button class="primary" id="fb-save">${f.idx < 0 ? 'Add bill' : 'Save bill'}</button><button id="fb-cancel">Cancel</button></div></div>`;
+}
 function planEditor(D, p){
-  const m = D.method;
-  let body = '';
-  if (m === 'once') body = `
-    <div class="row"><div><label for="pd">Bill on</label><input type="date" id="pd" value="${esc(D.date)}"></div></div>
-    <label class="opt"><input type="radio" name="amt" value="all" ${D.all ? 'checked' : ''}> Everything unbilled at that time (now ${money(p.unbilled, 1)})</label>
-    <label class="opt"><input type="radio" name="amt" value="set" ${D.all ? '' : 'checked'}> A set amount</label>
-    ${D.all ? '' : `<div class="row"><div><label for="pa">Amount</label><input id="pa" inputmode="decimal" value="${esc(D.amount)}" placeholder="0.00"></div></div>`}`;
-  if (m === 'monthly') body = `
-    <div class="row">
-      <div><label for="pd">First bill</label><input type="date" id="pd" value="${esc(D.date)}"></div>
-      <div><label for="pe">How often</label><select id="pe">${[[1,'Every month'],[2,'Every 2 months'],[3,'Every 3 months'],[4,'Every 4 months'],[6,'Every 6 months'],[12,'Every year']].map(o => `<option value="${o[0]}" ${Number(D.every)===o[0]?'selected':''}>${o[1]}</option>`).join('')}</select></div></div>
-    <div class="row">
-      <div><label for="pa">Amount each bill</label><input id="pa" inputmode="decimal" value="${esc(D.amount)}" placeholder="Blank = split the unbilled"></div>
-      <div><label for="pc">Number of bills</label><input id="pc" inputmode="numeric" value="${esc(D.count)}" placeholder="Blank = keeps going"></div></div>
-    <p class="small mute">Leave the amount blank to split what's unbilled now (${money(p.unbilled, 1)}) evenly over the number of bills.</p>`;
-  if (m === 'milestones') {
-    const pctSum = D.milestones.reduce((a, x) => a + (x.unit === 'pct' ? Number(x.val) || 0 : 0), 0);
-    const amtSum = D.milestones.reduce((a, x) => a + (x.unit === 'pct' ? (Number(x.val) || 0) / 100 * p.unbilled : Number(x.val) || 0), 0);
-    body = `<p class="small mute" style="margin:4px 0 8px">Percents are of what's unbilled at the time (now ${money(p.unbilled, 1)}).</p>
-      ${D.milestones.map((x, i) => `<div class="ms">
-        <input type="date" data-ms="${i}" data-k="date" value="${esc(x.date)}" aria-label="Milestone ${i+1} date">
-        <input inputmode="decimal" data-ms="${i}" data-k="val" value="${esc(x.val)}" placeholder="${x.unit === 'pct' ? '%' : 'Amount'}" aria-label="Milestone ${i+1} ${x.unit === 'pct' ? 'percent' : 'amount'}">
-        <select data-ms="${i}" data-k="unit" aria-label="Percent or amount"><option value="pct" ${x.unit==='pct'?'selected':''}>%</option><option value="amt" ${x.unit==='amt'?'selected':''}>$</option></select>
-        <input class="lbl" data-ms="${i}" data-k="label" value="${esc(x.label)}" placeholder="Label (optional)" aria-label="Milestone ${i+1} label">
-        <button class="danger" data-msdel="${i}" aria-label="Remove milestone ${i+1}">✕</button></div>`).join('')}
-      <button id="b-msadd">+ Add milestone</button>
-      ${D.milestones.length ? `<p class="small mute">Adds up to about ${money(amtSum, 1)}${pctSum ? ' (' + Math.round(pctSum * 10) / 10 + '% by percent)' : ''}.</p>` : ''}`;
-  }
-  if (m === 'hold') body = `<div class="row"><div><label for="pd">Look at it again on <span class="mute small">(optional)</span></label><input type="date" id="pd" value="${esc(D.date)}"></div></div>
-    <p class="small mute">On-hold projects stay out of the monthly forecast and show separately.</p>`;
-  if (m === 'none') body = `<p class="small mute">No plan. The unbilled amount shows as "Not planned".</p>`;
-  const pl = p.plan;
-  return `<div class="methods" role="radiogroup" aria-label="How this project is billed">${METHOD_LABELS.map(o => `<label class="${m===o[0]?'on':''}"><input type="radio" name="method" value="${o[0]}" ${m===o[0]?'checked':''}>${o[1]}</label>`).join('')}</div>
-    ${body}
-    ${m !== 'none' ? `<label for="pn">Notes</label><textarea id="pn" placeholder="e.g. bill after client signs off">${esc(D.notes)}</textarea>` : ''}
-    <div class="row" style="margin-top:12px"><button class="primary" id="b-save">Save plan</button>${pl ? `<span class="small mute" style="flex:1 1 200px">Last changed ${esc(pl.updatedAt)}${pl.updatedBy ? ' by ' + esc(pl.updatedBy) : ''}</span>` : ''}</div>`;
+  const pl = p.plan, hold = pl && pl.method === 'hold', bills = (pl && pl.bills) || [];
+  const list = bills.map((b, i) => {
+    const conf = S.confirm === 'bdel:' + i;
+    return `<li class="bill"><div class="grow"><b>${esc(billAmount(b))}</b>${b.label ? ` <span class="badge b-blu">${esc(b.label)}</span>` : ''}<div class="small">${esc(billWhen(b))}</div></div>
+      <div class="ctrls">${conf ? `<button class="danger" data-bdel2="${i}">Yes, delete</button><button data-cancel="1">Keep</button>` : `<button data-bedit="${i}">Edit</button><button class="danger" data-bdel="${i}" aria-label="Delete bill">Delete</button>`}</div></li>`;
+  }).join('');
+  return `${hold ? `<div class="msg warn">On hold${pl.date ? ', look at it again ' + dlong(pl.date) : ''}. The bills below are kept but left out of the forecast.</div>` : ''}
+    ${bills.length ? `<ul class="bills">${list}</ul>` : `<p class="mute small" style="margin-top:0">No bills planned yet. The unbilled amount shows as "Not planned".</p>`}
+    ${D.form ? billForm(D.form, p) : `<button class="primary" id="b-badd">+ Add a bill</button>`}
+    <details class="more" ${hold || D.notes ? 'open' : ''}><summary>On hold and notes</summary>
+      <label class="opt"><input type="checkbox" id="ph-hold" ${hold ? 'checked' : ''}> On hold: leave this project out of the forecast</label>
+      ${hold ? `<label for="ph-date">Look at it again on <span class="mute small">(optional)</span></label><input type="date" id="ph-date" value="${esc(D.holdDate)}">` : ''}
+      <label for="pn">Notes</label><textarea id="pn" placeholder="e.g. bill after client signs off">${esc(D.notes)}</textarea>
+      <div style="margin-top:8px"><button id="pn-save">Save</button></div></details>
+    ${pl ? `<p class="small mute" style="margin-bottom:0">Last changed ${esc(pl.updatedAt)}${pl.updatedBy ? ' by ' + esc(pl.updatedBy) : ''}</p>` : ''}`;
+}
+function readForm(){
+  const f = S.draft.form; if (!f) return;
+  const v = id => { const e = $(id); return e ? e.value : undefined; };
+  ['date', 'every', 'kind', 'value', 'until', 'count', 'label'].forEach(k => { const x = v('#fb-' + k); if (x !== undefined) f[k] = x; });
+  f.every = +f.every || 0;
+  if (f.every && f.kind === 'rest') f.kind = 'amount';
 }
 function readDraft(){
   const D = S.draft;
-  const v = id => { const e = $(id); return e ? e.value : undefined; };
-  if (v('#pd') !== undefined) D.date = v('#pd');
-  if (v('#pa') !== undefined) D.amount = v('#pa').replace(/[$,\s]/g, '');
-  if (v('#pc') !== undefined) D.count = v('#pc').trim();
-  if (v('#pe') !== undefined) D.every = Number(v('#pe'));
-  if (v('#pn') !== undefined) D.notes = v('#pn');
-  const r = document.querySelector('input[name=amt]:checked'); if (r) D.all = r.value === 'all';
-  $$('[data-ms]').forEach(e => { const x = D.milestones[Number(e.dataset.ms)]; if (x) x[e.dataset.k] = e.dataset.k === 'val' ? e.value.replace(/[$,%\s]/g, '') : e.value; });
+  const n = $('#pn'); if (n) D.notes = n.value;
+  const h = $('#ph-date'); if (h) D.holdDate = h.value;
+  readForm();
 }
 function lineOptions(opts, cur){
   return opts.map(o => `<option value="${esc(o.id)}" ${o.id === cur ? 'selected' : ''}>${esc(o.name)}</option>`).join('') +
@@ -710,31 +712,44 @@ function bindProject(){
   const b = $('#b-back'); if (b) b.onclick = () => go(S.from || 'projects', { proj: null, draft: null });
   if (!S.proj) return;
   bindLineSelects(async () => { S.proj = await call('project', { id: S.pid }); S.data.dash = null; render(); });
-  $$('input[name=method]').forEach(r => r.onchange = () => {
-    readDraft(); S.draft.method = r.value;
-    if (r.value === 'milestones' && !S.draft.milestones.length) S.draft.milestones = [{ date: '', unit: 'pct', val: '', label: '' }];
-    render();
-  });
-  $$('input[name=amt]').forEach(r => r.onchange = () => { readDraft(); render(); });
-  $$('[data-ms][data-k=unit]').forEach(s => s.onchange = () => { readDraft(); render(); });
-  const add = $('#b-msadd'); if (add) add.onclick = () => { readDraft(); S.draft.milestones.push({ date: '', unit: 'pct', val: '', label: '' }); render(); };
-  $$('[data-msdel]').forEach(x => x.onclick = () => { readDraft(); S.draft.milestones.splice(Number(x.dataset.msdel), 1); render(); });
-  const sv = $('#b-save'); if (sv) sv.onclick = () => {
+  const P = () => S.proj.plan, bills = () => ((P() && P().bills) || []).map(x => Object.assign({}, x));
+  const isHold = () => !!(P() && P().method === 'hold');
+  async function save(btn, list, hold, msg){
     readDraft();
     const D = S.draft;
-    const plan = { method: D.method, date: D.date, notes: D.notes };
-    if (D.method === 'once') plan.amount = D.all ? '' : D.amount;
-    if (D.method === 'monthly') Object.assign(plan, { every: D.every, count: D.count, amount: D.amount });
-    if (D.method === 'milestones') plan.milestones = D.milestones.map(x => ({ date: x.date, label: x.label, pct: x.unit === 'pct' ? x.val : '', amount: x.unit === 'amt' ? x.val : '' }));
-    run(sv, async () => {
+    const plan = hold ? { method: 'hold', date: D.holdDate, bills: list, notes: D.notes } : { method: 'bills', bills: list, notes: D.notes };
+    await run(btn, async () => {
       S.proj = await call('savePlan', { projectId: S.proj.id, plan });
-      S.draft = draftFrom(S.proj.plan);
-      flash = { text: D.method === 'none' ? 'Plan removed.' : 'Plan saved.', kind: 'ok' };
+      const notes = S.draft.notes;
+      S.draft = draftFrom(S.proj.plan); S.draft.notes = (S.proj.plan && S.proj.plan.notes) || notes || '';
+      S.confirm = null;
+      flash = { text: msg, kind: 'ok' };
       S.data.dash = null;
       render();
       call('dashboard').then(d => { S.data.dash = d; }).catch(() => {});
     });
+  }
+  const add = $('#b-badd'); if (add) add.onclick = () => { readDraft(); S.draft.form = { idx: -1, date: '', kind: 'amount', value: '', every: 0, until: 'done', count: '', label: '' }; render(); const d = $('#fb-date'); if (d) d.focus(); };
+  $$('[data-bedit]').forEach(x => x.onclick = () => {
+    readDraft();
+    const i = +x.dataset.bedit, bl = bills()[i];
+    S.draft.form = { idx: i, id: bl.id, date: bl.date, kind: bl.kind, value: bl.value == null ? '' : bl.value, every: bl.every || 0, until: bl.until || 'done', count: bl.count || '', label: bl.label || '' };
+    render();
+  });
+  ['#fb-every', '#fb-kind', '#fb-until'].forEach(id => { const e = $(id); if (e) e.onchange = () => { readForm(); render(); }; });
+  const cancel = $('#fb-cancel'); if (cancel) cancel.onclick = () => { S.draft.form = null; render(); };
+  const sv = $('#fb-save'); if (sv) sv.onclick = () => {
+    readDraft();
+    const f = S.draft.form, list = bills();
+    const nb = { id: f.id, date: f.date, kind: f.kind, value: f.kind === 'rest' ? null : String(f.value).replace(/[$,%\s]/g, ''), every: f.every, until: f.until, count: f.count, label: f.label };
+    if (f.idx < 0) list.push(nb); else list[f.idx] = nb;
+    save(sv, list, isHold(), f.idx < 0 ? 'Bill added.' : 'Bill saved.');
   };
+  $$('[data-bdel]').forEach(x => x.onclick = () => { readDraft(); S.confirm = 'bdel:' + x.dataset.bdel; render(); });
+  $$('[data-cancel]').forEach(x => x.onclick = () => { S.confirm = null; render(); });
+  $$('[data-bdel2]').forEach(x => x.onclick = () => { const list = bills(); list.splice(+x.dataset.bdel2, 1); save(x, list, isHold(), 'Bill deleted.'); });
+  const hold = $('#ph-hold'); if (hold) hold.onchange = () => save(null, bills(), hold.checked, hold.checked ? 'Put on hold.' : 'Taken off hold.');
+  const ns = $('#pn-save'); if (ns) ns.onclick = () => save(ns, bills(), isHold(), 'Saved.');
 }
 
 // ---------------- settings, users, log (admin) ----------------

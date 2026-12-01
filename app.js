@@ -17,11 +17,13 @@ var App = (function () {
   var PAYMO = 'https://app.paymoapp.com/api/';
   var SESSION_DAYS = 90, PIN_MINUTES = 10, PIN_TRIES = 5, PINS_PER_HOUR = 5;
   var DAY = 86400000;
-  var METHODS = ['once', 'monthly', 'milestones', 'hold'];
+  var METHODS = ['once', 'monthly', 'milestones', 'hold', 'bills'];
+  var EVERY = [0, 1, 2, 3, 4, 6, 12];
   // Bump VERSION (and PAGE_VERSION in index.html) with every update, newest first in UPDATES.
-  var VERSION = '1.6';
-  var RULES = 5;          // bump when the unbilled math changes, so old numbers get re-synced right away
+  var VERSION = '1.7';
+  var RULES = 6;          // bump when the unbilled math changes, so old numbers get re-synced right away
   var UPDATES = [
+    ['1.7', 'Dec 1, 2026', 'Each project\'s plan is now a list of bills you add to one at a time: a set amount, a percent, or everything left, once or repeating (monthly, every few months) until it\'s all billed or for a number of bills. On hold is a switch.'],
     ['1.6', 'Dec 1, 2026', 'Fix: an invoice line is only matched by name to a project that already existed then (created no more than a month after the invoice), so old bills for an earlier project with the same name no longer come off a new project.'],
     ['1.5', 'Dec 1, 2026', 'Billed so far per project, from Paymo invoice lines (matched by Paymo link, project name, task name, or the client\'s only open project). Flat-rate projects subtract what was already billed. Lines that can\'t be matched wait on an Unmatched billing list.'],
     ['1.4', 'Dec 1, 2026', 'Billed vs target by month, from your Paymo invoices. A planned bill not billed by the end of its month is marked missed: the month keeps it as a missed target, and the project asks for a new date.'],
@@ -44,7 +46,7 @@ var App = (function () {
     'Line matches': ['Item ID', 'Project ID', 'Set by', 'Set at'],
     'Targets': ['Month', 'Project ID', 'Project', 'Client ID', 'Client', 'Amount', 'Updated'],
     'Projections': ['Project ID', 'Project', 'Method', 'Date', 'Every (months)', 'Count', 'Amount', 'Milestones',
-                    'Notes', 'Updated by', 'Updated at'],
+                    'Notes', 'Updated by', 'Updated at', 'Bills'],
     'Users': ['Email', 'Name', 'Role', 'Status', 'Last login', 'Requested at', 'Approved by'],
     'Sessions': ['Token hash', 'Email', 'Created', 'Last seen', 'Expires', 'Device'],
     'Login log': ['Time', 'Email', 'Event', 'Device'],
@@ -819,55 +821,107 @@ var App = (function () {
   }
 
   // ---------- projections (billing plans) ----------
+  /** Older plans (one date / repeating / milestones) become a list of bills. */
+  function toBills_(old) {
+    var m = old.method;
+    if (m === 'once') return [{ date: old.date, kind: old.amount === null ? 'rest' : 'amount', value: old.amount, every: 0 }];
+    if (m === 'monthly') {
+      if (old.amount !== null) return [{ date: old.date, kind: 'amount', value: old.amount, every: old.every || 1, until: old.count ? 'count' : 'done', count: old.count }];
+      return [{ date: old.date, kind: 'pct', value: 100 / old.count, every: old.every || 1, until: 'count', count: old.count }];
+    }
+    if (m === 'milestones') return old.milestones.map(function (x) {
+      return { date: x.date, kind: x.pct !== null && x.pct !== undefined ? 'pct' : 'amount', value: x.pct !== null && x.pct !== undefined ? x.pct : n_(x.amount), every: 0, label: x.label || '' };
+    });
+    return [];
+  }
+
   function readPlans_() {
     var out = {};
     read_('Projections').rows.forEach(function (r) {
-      var id = String(r['Project ID']);
-      if (!id || METHODS.indexOf(String(r.Method)) < 0) return;
-      var ms = [];
-      try { ms = JSON.parse(String(r.Milestones || '[]')) || []; } catch (e) {}
-      out[id] = { method: String(r.Method || ''), date: dstr_(r.Date), every: Number(r['Every (months)']) || 1,
-                  count: r.Count === '' ? null : Number(r.Count) || null,
-                  amount: r.Amount === '' || r.Amount === null ? null : Number(r.Amount),
-                  milestones: Array.isArray(ms) ? ms : [], notes: String(r.Notes || ''),
-                  updatedBy: String(r['Updated by'] || ''), updatedAt: fmt_(r['Updated at']) };
+      var id = String(r['Project ID']), m = String(r.Method || '');
+      if (!id || METHODS.indexOf(m) < 0) return;
+      var plan = { method: m === 'hold' ? 'hold' : 'bills', date: m === 'hold' ? dstr_(r.Date) : '', bills: [], notes: String(r.Notes || ''),
+                   updatedBy: String(r['Updated by'] || ''), updatedAt: fmt_(r['Updated at']) };
+      var js = function (v) { try { var x = JSON.parse(String(v || '[]')); return Array.isArray(x) ? x : []; } catch (e) { return []; } };
+      if (m === 'bills' || m === 'hold') plan.bills = js(r.Bills);
+      else plan.bills = toBills_({ method: m, date: dstr_(r.Date), every: Number(r['Every (months)']) || 1,
+                                   count: r.Count === '' ? null : Number(r.Count) || null,
+                                   amount: r.Amount === '' || r.Amount === null ? null : Number(r.Amount), milestones: js(r.Milestones) });
+      plan.bills.forEach(function (b, k) { if (!b.id) b.id = 'b' + (k + 1); });
+      out[id] = plan;
     });
     return out;
+  }
+
+  function cleanBill_(x, i) {
+    var n = 'Bill ' + (i + 1) + ': ';
+    var b = { id: String(x.id || '').replace(/[^\w-]/g, '').slice(0, 20) || ('b' + Date.now().toString(36) + i),
+              date: dstr_(x.date), kind: String(x.kind || 'amount'), value: null, every: Number(x.every) || 0,
+              until: x.until === 'count' ? 'count' : 'done', count: null, label: clean_(x.label, 60) };
+    if (!b.date) throw new Error(n + 'pick a date.');
+    if (['amount', 'pct', 'rest'].indexOf(b.kind) < 0) throw new Error(n + 'pick how much.');
+    if (EVERY.indexOf(b.every) < 0) throw new Error(n + 'pick how often it repeats.');
+    if (b.kind !== 'rest') {
+      var v = Number(String(x.value == null ? '' : x.value).replace(/[$,%\s]/g, ''));
+      if (String(x.value == null ? '' : x.value).trim() === '' || isNaN(v) || v <= 0) throw new Error(n + 'type ' + (b.kind === 'pct' ? 'a percent.' : 'an amount.'));
+      if (b.kind === 'pct' && v > 100) throw new Error(n + 'the percent must be 100 or less.');
+      if (v > 1e9) throw new Error(n + 'that amount is too big.');
+      b.value = b.kind === 'pct' ? Math.round(v * 1000) / 1000 : money_(v);
+    }
+    if (b.every) {
+      if (b.kind === 'rest') throw new Error(n + '"everything left" can\'t repeat. Use a set amount or a percent.');
+      if (b.until === 'count') {
+        var c = Number(x.count);
+        if (!(c >= 1) || c > 120 || Math.floor(c) !== c) throw new Error(n + 'number of bills must be a whole number from 1 to 120.');
+        b.count = c;
+      }
+    } else { b.until = ''; }
+    return b;
   }
 
   function cleanPlan_(a) {
     var m = String(a.method || '');
     if (m === 'none') return null;
     if (METHODS.indexOf(m) < 0) throw new Error('Pick how this project will be billed.');
+    var p = { method: m === 'hold' ? 'hold' : 'bills', date: '', bills: [], notes: clean_(a.notes, 500) };
+    if (m === 'hold') {
+      p.date = dstr_(a.date);                     // optional "look again on"
+      if (Array.isArray(a.bills)) p.bills = a.bills.slice(0, 40).map(cleanBill_);   // kept for when it comes off hold
+      return p;
+    }
+    if (m === 'bills') {
+      var list = Array.isArray(a.bills) ? a.bills : [];
+      if (list.length > 40) throw new Error('Up to 40 bills per project.');
+      p.bills = list.map(cleanBill_).sort(function (x, y) { return x.date < y.date ? -1 : x.date > y.date ? 1 : 0; });
+      if (!p.bills.length && !p.notes) return null;
+      return p;
+    }
+    // older one-plan forms (still accepted)
     var date = dstr_(a.date), amount = a.amount === '' || a.amount === null || a.amount === undefined ? null : Number(a.amount);
     if (amount !== null && (isNaN(amount) || amount < 0 || amount > 1e9)) throw new Error('Type the amount as a number.');
-    var p = { method: m, date: '', every: 1, count: null, amount: null, milestones: [], notes: clean_(a.notes, 500) };
+    var old = { method: m, date: date, every: 1, count: null, amount: amount, milestones: [] };
     if (m === 'once') {
       if (!date) throw new Error('Pick the date you expect to bill.');
-      p.date = date; p.amount = amount;
     } else if (m === 'monthly') {
       if (!date) throw new Error('Pick the date of the first bill.');
       var every = Number(a.every) || 1, count = a.count === '' || a.count == null ? null : Number(a.count);
       if ([1, 2, 3, 4, 6, 12].indexOf(every) < 0) throw new Error('Pick how often to bill.');
       if (count !== null && (!(count >= 1) || count > 120 || Math.floor(count) !== count)) throw new Error('Number of bills must be a whole number from 1 to 120.');
       if (amount === null && count === null) throw new Error('Type an amount per bill, or how many bills to split the unbilled into.');
-      p.date = date; p.every = every; p.count = count; p.amount = amount;
+      old.every = every; old.count = count;
     } else if (m === 'milestones') {
-      var list = Array.isArray(a.milestones) ? a.milestones : [];
-      if (!list.length) throw new Error('Add at least one milestone.');
-      if (list.length > 24) throw new Error('Up to 24 milestones.');
-      p.milestones = list.map(function (x, i) {
+      var ms = Array.isArray(a.milestones) ? a.milestones : [];
+      if (!ms.length) throw new Error('Add at least one milestone.');
+      old.milestones = ms.map(function (x, i) {
         var d = dstr_(x.date), pct = x.pct === '' || x.pct == null ? null : Number(x.pct), amt = x.amount === '' || x.amount == null ? null : Number(x.amount);
         if (!d) throw new Error('Milestone ' + (i + 1) + ' needs a date.');
         if (pct !== null && (isNaN(pct) || pct <= 0 || pct > 100)) throw new Error('Milestone ' + (i + 1) + ': percent must be between 1 and 100.');
         if (pct === null && (amt === null || isNaN(amt) || amt <= 0)) throw new Error('Milestone ' + (i + 1) + ' needs an amount or a percent.');
         return { date: d, pct: pct, amount: pct === null ? money_(amt) : null, label: clean_(x.label, 60) };
-      }).sort(function (x, y) { return x.date < y.date ? -1 : 1; });
-      var totalPct = p.milestones.reduce(function (s, x) { return s + (x.pct || 0); }, 0);
-      if (totalPct > 100.001) throw new Error('The percents add up to more than 100.');
-    } else if (m === 'hold') {
-      p.date = date;                              // optional "look again on"
+      });
+      if (old.milestones.reduce(function (t, x) { return t + (x.pct || 0); }, 0) > 100.001) throw new Error('The percents add up to more than 100.');
     }
+    p.bills = toBills_(old).map(cleanBill_).sort(function (x, y) { return x.date < y.date ? -1 : x.date > y.date ? 1 : 0; });
     return p;
   }
 
@@ -880,10 +934,8 @@ var App = (function () {
       var t = read_('Projections'), row = t.rows.filter(function (r) { return String(r['Project ID']) === id; })[0];
       if (!plan) { if (row) deleteRows_(t, [row]); return; }
       var o = { 'Project ID': Number(id) || id, 'Project': clean_(proj.Name, 120), 'Method': plan.method,
-                'Date': plan.date, 'Every (months)': plan.method === 'monthly' ? plan.every : '',
-                'Count': plan.count === null ? '' : plan.count, 'Amount': plan.amount === null ? '' : plan.amount,
-                'Milestones': plan.milestones.length ? JSON.stringify(plan.milestones) : '', 'Notes': plan.notes,
-                'Updated by': norm_(me.Email), 'Updated at': new Date() };
+                'Date': plan.date, 'Every (months)': '', 'Count': '', 'Amount': '', 'Milestones': '', 'Notes': plan.notes,
+                'Updated by': norm_(me.Email), 'Updated at': new Date(), 'Bills': JSON.stringify(plan.bills) };
       if (row) { o._row = row._row; write_(t, o); } else append_('Projections', o);
     });
     lockTargets_(id);
@@ -891,20 +943,32 @@ var App = (function () {
     return project({ id: id });
   }
 
-  /** Dated bills a plan expects, given what's unbilled now. */
-  function planItems_(plan, unbilled, horizonEnd) {
-    var out = [];
-    if (plan.method === 'once') out.push({ date: plan.date, amount: plan.amount === null ? unbilled : plan.amount });
-    if (plan.method === 'monthly') {
-      var each = plan.amount !== null ? plan.amount : unbilled / plan.count;
-      for (var i = 0; (plan.count === null || i < plan.count) && i < 600; i++) {
-        var d = addMonths_(plan.date, i * plan.every);
-        if (d.slice(0, 7) > horizonEnd) break;
-        out.push({ date: d, amount: each });
+  /**
+   * Dated bills a plan expects, given what's unbilled now. Bills are worked through in date order;
+   * "everything left" and "until it's all billed" use what the earlier bills haven't covered.
+   * Repeats in past months drop off (they were billed or show up as a missed month target).
+   */
+  function planItems_(plan, unbilled, horizonEnd, cur) {
+    var out = [], left = unbilled;
+    if (!plan || plan.method !== 'bills') return out;
+    cur = cur || '0000-00';
+    plan.bills.slice().sort(function (x, y) { return x.date < y.date ? -1 : 1; }).forEach(function (b) {
+      var each = b.kind === 'pct' ? unbilled * b.value / 100 : n_(b.value);
+      if (!b.every) {
+        var amt = b.kind === 'rest' ? Math.max(0, left) : each;
+        out.push({ date: b.date, amount: amt, label: b.label || '', bill: b.id });
+        left -= amt;
+        return;
       }
-    }
-    if (plan.method === 'milestones') plan.milestones.forEach(function (x) {
-      out.push({ date: x.date, amount: x.pct !== null && x.pct !== undefined ? unbilled * x.pct / 100 : n_(x.amount), label: x.label || '' });
+      for (var i = 0; i < 240; i++) {
+        if (b.until === 'count' && i >= b.count) break;
+        if (b.until !== 'count' && left <= 0.005) break;
+        var d = addMonths_(b.date, i * b.every);
+        if (d.slice(0, 7) < cur) continue;
+        var a = b.until === 'count' ? each : Math.min(each, left);
+        out.push({ date: d, amount: a, label: b.label || '', bill: b.id, repeat: true });
+        left -= a;
+      }
     });
     return out;
   }
@@ -917,11 +981,11 @@ var App = (function () {
     if (!plan) { p.notPlanned = p.unbilled; return p; }
     if (plan.method === 'hold') { p.hold = p.unbilled; return p; }
     var over = 0;
-    planItems_(plan, p.unbilled, end).forEach(function (it) {
+    planItems_(plan, p.unbilled, end, cur).forEach(function (it) {
       if (!(it.amount > 0)) return;
       var m = it.date.slice(0, 7);
-      if (plan.method === 'monthly') { if (m < cur) return; }       // past monthly bills just drop off
-      else if (m < cur) { over += it.amount; p.missedItems.push({ date: it.date, amount: money_(it.amount), label: it.label || '' }); return; }
+      if (it.repeat) { if (m < cur) return; }
+      else if (m < cur) { over += it.amount; p.missedItems.push({ date: it.date, amount: money_(it.amount), label: it.label || '', bill: it.bill }); return; }
       if (m > end) { p.later += it.amount; return; }
       p.byMonth[months.indexOf(m)] += it.amount;
       p.planned += it.amount;
@@ -1121,8 +1185,8 @@ var App = (function () {
     forecastProject_(p, plan, months, today);
     p.plan = plan;
     p.months = months;
-    p.items = planItems_(plan || { method: '' }, p.unbilled, months[months.length - 1]).map(function (it) {
-      return { date: it.date, amount: money_(it.amount), label: it.label || '' };
+    p.items = planItems_(plan, p.unbilled, months[months.length - 1], months[0]).map(function (it) {
+      return { date: it.date, amount: money_(it.amount), label: it.label || '', bill: it.bill, repeat: !!it.repeat };
     });
     p.timeRows = read_('Unbilled time').rows.filter(function (x) { return String(x['Project ID']) === id; }).map(function (x) {
       return { task: String(x.Task || ''), user: String(x.User || ''), month: mstr_(x.Month), hours: n_(x.Hours), rate: n_(x.Rate), amount: n_(x.Amount) };

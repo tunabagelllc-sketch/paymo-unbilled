@@ -100,8 +100,8 @@ ok(!r.ok && /Pick the date/.test(r.error), 'one-date plan needs a date');
 r = api('savePlan', { token: T, projectId: '101', plan: { method: 'once', date: addDays(-40) } });
 ok(r.ok && r.data.overdue === 1690 && r.data.missedItems.length === 1, 'a date in an earlier month that is still unbilled is missed');
 r = api('savePlan', { token: T, projectId: '101', plan: { method: 'once', date: ONCE, notes: 'after sign-off' } });
-ok(r.ok && r.data.plan.method === 'once' && r.data.plan.amount === null, 'one-date plan saved (bill everything)');
-eq(r.data.items, [{ date: ONCE, amount: 1690, label: '' }], 'expected bill = everything unbilled');
+ok(r.ok && r.data.plan.method === 'bills' && r.data.plan.bills.length === 1 && r.data.plan.bills[0].kind === 'rest', 'older one-date plan saved as one "everything left" bill');
+eq(r.data.items.map(i => [i.date, i.amount]), [[ONCE, 1690]], 'expected bill = everything unbilled');
 r = api('savePlan', { token: T, projectId: '102', plan: { method: 'monthly', date: NEXT1, every: 1, amount: '', count: '' } });
 ok(!r.ok && /amount per bill/.test(r.error), 'monthly needs an amount or a count');
 r = api('savePlan', { token: T, projectId: '102', plan: { method: 'monthly', date: NEXT1, every: 1, amount: '', count: 2 } });
@@ -131,6 +131,34 @@ eq(t.byMonth[mi(addMonths(NEXT1, 2))], 300, 'third retainer bill');
 const acme = d.clients.find(x => x.name === 'Acme');
 eq(acme.byMonth.reduce((a, b) => a + b, 0), 2590, 'Acme fully planned across months');
 eq(d.clients.find(x => x.name === 'Beta').overdue, 2500, 'Beta past due rolls up to the client');
+
+console.log('list of bills');
+r = api('savePlan', { token: T, projectId: '999', plan: { method: 'bills', bills: [] } });
+ok(!r.ok, 'unknown project refused');
+r = api('savePlan', { token: T, projectId: '103', plan: { method: 'bills', bills: [{ date: NEXT1, kind: 'rest', every: 1 }] } });
+ok(!r.ok && /can't repeat/.test(r.error), '"everything left" cannot repeat');
+r = api('savePlan', { token: T, projectId: '103', plan: { method: 'bills', bills: [{ date: NEXT1, kind: 'pct', value: '120' }] } });
+ok(!r.ok && /100 or less/.test(r.error), 'percent over 100 refused');
+// $1,200 a month until it's all billed: 5000 -> 1200 x4 + 200
+r = api('savePlan', { token: T, projectId: '103', plan: { method: 'bills', bills: [{ date: NEXT1, kind: 'amount', value: '$1,200', every: 1, until: 'done', label: 'Monthly' }] } });
+eq(r.data.items.map(i => i.amount), [1200, 1200, 1200, 1200, 200], 'repeats until it\'s all billed, last bill is what\'s left');
+eq(r.data.items.map(i => i.date), [NEXT1, addMonths(NEXT1, 1), addMonths(NEXT1, 2), addMonths(NEXT1, 3), addMonths(NEXT1, 4)], 'a month apart');
+// add another bill without changing the first: a $1,000 deposit this month comes first
+const first = r.data.plan.bills[0];
+r = api('savePlan', { token: T, projectId: '103', plan: { method: 'bills', bills: [first, { date: CUR + '-27', kind: 'amount', value: 1000, label: 'Deposit' }] } });
+eq(r.data.plan.bills.map(b => b.label), ['Deposit', 'Monthly'], 'second bill added, first kept (sorted by date)');
+eq(r.data.plan.bills[1].id, first.id, 'first bill keeps its id');
+eq(r.data.items.map(i => i.amount), [1000, 1200, 1200, 1200, 400], 'monthly stops when the deposit + bills cover $5,000');
+r = api('savePlan', { token: T, projectId: '103', plan: { method: 'bills', bills: [{ date: CUR + '-27', kind: 'pct', value: 30 }, { date: NEXT1, kind: 'rest' }] } });
+eq(r.data.items.map(i => i.amount), [1500, 3500], '30% now, everything left next month');
+r = api('savePlan', { token: T, projectId: '103', plan: { method: 'bills', bills: [{ date: NEXT1, kind: 'amount', value: 500, every: 3, until: 'count', count: 2 }] } });
+eq(r.data.items.map(i => [i.date, i.amount]), [[NEXT1, 500], [addMonths(NEXT1, 3), 500]], 'every 3 months, 2 bills');
+eq(r.data.notPlanned, 4000, 'the rest shows as not planned');
+r = api('savePlan', { token: T, projectId: '103', plan: { method: 'hold', bills: r.data.plan.bills } });
+ok(r.ok && r.data.hold === 5000 && r.data.plan.bills.length === 1, 'on hold keeps the bills for later');
+// put the milestone plan back for the tests below
+r = api('savePlan', { token: T, projectId: '103', plan: { method: 'milestones', milestones: [{ date: NEXT1, pct: 50, label: 'Final' }, { date: PAST, pct: 50, label: 'Deposit' }] } });
+ok(r.ok && r.data.overdue === 2500, 'back to the deposit + final plan');
 
 console.log('targets');
 const tg = () => env.sheets['Targets'].slice(1).filter(x => x[0] !== '').map(x => [x[0] instanceof Date ? x[0].toISOString().slice(0, 7) : String(x[0]).slice(0, 7), String(x[1]), x[5]]);
