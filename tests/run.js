@@ -82,7 +82,7 @@ eq(cl.Acme[CH.indexOf('Unbilled')], 2590, 'Acme unbilled');
 eq(cl.Beta[CH.indexOf('Unbilled')], 5105, 'Beta unbilled leaves out the no-project expense');
 eq(cl.Acme[CH.indexOf('Last invoice #')], '1003', 'Acme last invoice');
 eq(cl.Acme[CH.indexOf('Invoiced this year')], 1200 + (F.LAST_MONTH.slice(0, 4) === today.slice(0, 4) ? 1000 : 0), 'Acme invoiced this year (before tax)');
-eq(cl.Beta[CH.indexOf('Last invoice #')], '0900', 'void and draft invoices ignored for last invoice');
+eq(cl.Beta[CH.indexOf('Last invoice #')], '1004', 'draft invoices count, void ones do not');
 
 console.log('dashboard');
 let d = api('dashboard', { token: T }).data;
@@ -181,7 +181,7 @@ F.data.entries.forEach(e => { if (e.project_id === 101 && e.id !== 3) e.billed =
 env.sheets['Targets'].push([F.LAST_MONTH, 103, 'Beta Logo', 12, 'Beta', 5000, new Date()]);
 d = api('dashboard', { token: T }).data;
 const lm = d.billed.find(m => m.month === F.LAST_MONTH);
-eq([lm.target, lm.billed, lm.status], [5000, 1000, 'missed'], 'last month: $1,000 billed (tax and drafts left out) of $5,000 target = missed');
+eq([lm.target, lm.billed, lm.status], [5000, 2000, 'missed'], 'last month: $1,000 (tax left out) + $1,000 draft billed of $5,000 target = missed');
 eq(lm.clients.find(c => c.name === 'Beta').target, 5000, 'missed target shown by client');
 eq(d.billed.find(m => m.month === CUR).status, 'current', 'this month is in progress');
 eq(d.needNewDate, 1, 'one project needs a new date');

@@ -20,9 +20,10 @@ var App = (function () {
   var METHODS = ['once', 'monthly', 'milestones', 'hold', 'bills'];
   var EVERY = [0, 1, 2, 3, 4, 6, 12];
   // Bump VERSION (and PAGE_VERSION in index.html) with every update, newest first in UPDATES.
-  var VERSION = '1.15';
-  var RULES = 7;          // bump when the unbilled math changes, so old numbers get re-synced right away
+  var VERSION = '1.16';
+  var RULES = 8;          // bump when the unbilled math changes, so old numbers get re-synced right away
   var UPDATES = [
+    ['1.16', 'Dec 1, 2026', 'Draft invoices now count as billed (Paymo already marks their time as billed). Syncing no longer blocks saving plans while it talks to Paymo.'],
     ['1.15', 'Dec 1, 2026', 'Browser tab icon, and an Android app (download from the GitHub release named "android").'],
     ['1.14', 'Dec 1, 2026', 'Expenses are left out completely: they never count as unbilled, and expense lines on invoices don\'t count as billed.'],
     ['1.13', 'Dec 1, 2026', 'Forecast: the billing forecast table is first; Billed vs target is below it with a bar chart (target vs billed per month, green when hit, red when missed), from this month on.'],
@@ -163,7 +164,7 @@ var App = (function () {
   }
   function withLock_(fn) {
     var lock = LockService.getScriptLock();
-    lock.waitLock(20000);
+    lock.waitLock(30000);
     try { return fn(); } finally { lock.releaseLock(); }
   }
   function securePin_() {
@@ -471,7 +472,7 @@ var App = (function () {
     var flatTask = function (t) { var p = projById[t.project_id]; return t.flat_billing && p && !p.flat_billing ? t.id : null; };
     var out = [];
     d.invoices.forEach(function (inv) {
-      if (inv.status === 'void' || inv.status === 'draft' || !inv.date) return;
+      if (inv.status === 'void' || !inv.date) return;
       var its = Array.isArray(inv.invoiceitems) ? inv.invoiceitems : [];
       var sum = its.reduce(function (a, it) { return a + n_(it.price_unit) * n_(it.quantity); }, 0);
       var billed = n_(inv.total) - n_(inv.tax_amount) - n_(inv.tax2_amount);
@@ -651,7 +652,7 @@ var App = (function () {
     });
     d.invoices.forEach(function (inv) {
       var c = C[inv.client_id];
-      if (!c || inv.status === 'void' || inv.status === 'draft') return;
+      if (!c || inv.status === 'void') return;
       var day = String(inv.date || '').slice(0, 10);
       if (day.slice(0, 4) === year) c['Invoiced this year'] += n_(inv.total) - n_(inv.tax_amount) - n_(inv.tax2_amount) - (expOn[inv.id] || 0);
       if (!c['Last invoice date'] || day > c['Last invoice date']) {
@@ -659,7 +660,7 @@ var App = (function () {
       }
     });
     // invoices (not draft, not void): what was billed, before tax, without expense lines
-    var invRows = d.invoices.filter(function (inv) { return inv.status !== 'void' && inv.status !== 'draft' && inv.date; })
+    var invRows = d.invoices.filter(function (inv) { return inv.status !== 'void' && inv.date; })
       .map(function (inv) {
         var billed = n_(inv.total) - n_(inv.tax_amount) - n_(inv.tax2_amount);
         if (inv.total === undefined && inv.subtotal !== undefined) billed = n_(inv.subtotal);
@@ -725,12 +726,14 @@ var App = (function () {
     read_('Line matches').rows.forEach(function (m) { if (m['Item ID'] !== '') matches[String(m['Item ID'])] = String(m['Project ID'] || 'none'); });
     var r = compute_({ matches: matches, company: company, clients: clients, projects: projects, tasks: tasks, users: users,
                        entries: entries, expenses: expenses, invoices: invoices }, today_());
-    replace_('Projects', r.projects);
-    replace_('Clients', r.clients);
-    replace_('Unbilled time', r.time);
-    replace_('Unbilled items', r.items);
-    replace_('Invoices', r.invoices);
-    replace_('Invoice lines', r.lines);
+    withLock_(function () {
+      replace_('Projects', r.projects);
+      replace_('Clients', r.clients);
+      replace_('Unbilled time', r.time);
+      replace_('Unbilled items', r.items);
+      replace_('Invoices', r.invoices);
+      replace_('Invoice lines', r.lines);
+    });
 
     var stats = r.stats;
     stats.projects = r.projects.length; stats.clients = r.clients.length; stats.seconds = Math.round((Date.now() - started) / 1000);
@@ -752,8 +755,10 @@ var App = (function () {
       var stale = Number(p.getProperty('SYNC_RULES') || 0) !== RULES || !!p.getProperty('SYNC_SOON');
       if (!stale && Date.now() - last < every * 3600000 - 5 * 60000) return 'Not time yet.';
     }
-    var lock = LockService.getScriptLock();
-    if (!lock.tryLock(5000)) return 'A sync is already running.';
+    // one sync at a time, without holding the page's lock while waiting on Paymo
+    var running = Number(p.getProperty('SYNC_RUNNING') || 0);
+    if (running && Date.now() - running < 6 * 60000) { if (force === true) throw new Error('A sync is already running. Try again in a minute.'); return 'A sync is already running.'; }
+    p.setProperty('SYNC_RUNNING', String(Date.now()));
     try {
       var soon = p.getProperty('SYNC_SOON');
       var s = sync_();
@@ -763,7 +768,7 @@ var App = (function () {
         ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getUniqueId && t.getUniqueId() === tid) ScriptApp.deleteTrigger(t); });
         p.deleteProperty('SOON_TRIGGER');
       }
-      lockTargets_(null, true);
+      lockTargets_(null, false);
       cache_().remove('dash');
       return s;
     } catch (e) {
@@ -772,7 +777,7 @@ var App = (function () {
       logError('Sync failed: ' + m);
       if (force === true) throw e;
       return 'Sync failed: ' + m;
-    } finally { lock.releaseLock(); }
+    } finally { p.deleteProperty('SYNC_RUNNING'); }
   }
 
   // ---------- settings (admin) ----------
