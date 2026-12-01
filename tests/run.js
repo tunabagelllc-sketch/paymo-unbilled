@@ -79,8 +79,8 @@ const cl = {}; env.sheets['Clients'].slice(1).filter(x => x[0] !== '').forEach(x
 const CH = env.sheets['Clients'][0];
 eq(cl.Acme[CH.indexOf('Unbilled')], 2590, 'Acme unbilled');
 eq(cl.Beta[CH.indexOf('Unbilled')], 5145, 'Beta unbilled includes the no-project expense');
-eq(cl.Acme[CH.indexOf('Last invoice #')], '1001', 'Acme last invoice');
-eq(cl.Acme[CH.indexOf('Invoiced this year')], 1200, 'Acme invoiced this year');
+eq(cl.Acme[CH.indexOf('Last invoice #')], '1003', 'Acme last invoice');
+eq(cl.Acme[CH.indexOf('Invoiced this year')], 1200 + (F.LAST_MONTH.slice(0, 4) === today.slice(0, 4) ? 1000 : 0), 'Acme invoiced this year (before tax)');
 eq(cl.Beta[CH.indexOf('Last invoice date')], '', 'void invoice ignored');
 
 console.log('dashboard');
@@ -93,9 +93,11 @@ eq(d.projects[0].name, 'Beta Logo', 'biggest first');
 ok(d.projects.find(p => p.id === '106').old === true, '4-month-old work is flagged old');
 
 console.log('billing plans');
-const ONCE = addDays(15), NEXT1 = addMonths(today.slice(0, 7) + '-01', 1), PAST = addDays(-10);
+const CUR = today.slice(0, 7), ONCE = CUR + '-28', NEXT1 = addMonths(CUR + '-01', 1), PAST = F.LAST_MONTH + '-20';
 r = api('savePlan', { token: T, projectId: '101', plan: { method: 'once', date: '' } });
 ok(!r.ok && /Pick the date/.test(r.error), 'one-date plan needs a date');
+r = api('savePlan', { token: T, projectId: '101', plan: { method: 'once', date: addDays(-40) } });
+ok(r.ok && r.data.overdue === 1690 && r.data.missedItems.length === 1, 'a date in an earlier month that is still unbilled is missed');
 r = api('savePlan', { token: T, projectId: '101', plan: { method: 'once', date: ONCE, notes: 'after sign-off' } });
 ok(r.ok && r.data.plan.method === 'once' && r.data.plan.amount === null, 'one-date plan saved (bill everything)');
 eq(r.data.items, [{ date: ONCE, amount: 1690, label: '' }], 'expected bill = everything unbilled');
@@ -110,7 +112,7 @@ r = api('savePlan', { token: T, projectId: '103', plan: { method: 'milestones', 
 ok(!r.ok && /more than 100/.test(r.error), 'milestone percents over 100 refused');
 r = api('savePlan', { token: T, projectId: '103', plan: { method: 'milestones', milestones: [{ date: NEXT1, pct: 50, label: 'Final' }, { date: PAST, pct: 50, label: 'Deposit' }] } });
 ok(r.ok, 'milestones saved');
-eq(r.data.overdue, 2500, 'past milestone shows as past due');
+eq(r.data.overdue, 2500, 'last-month milestone still unbilled = missed');
 eq(r.data.items[0].label, 'Deposit', 'milestones sorted by date');
 r = api('savePlan', { token: T, projectId: '106', plan: { method: 'hold', notes: 'client dispute' } });
 ok(r.ok && r.data.hold === 105, 'on hold');
@@ -129,6 +131,31 @@ const acme = d.clients.find(x => x.name === 'Acme');
 eq(acme.byMonth.reduce((a, b) => a + b, 0), 2590, 'Acme fully planned across months');
 eq(d.clients.find(x => x.name === 'Beta').overdue, 2500, 'Beta past due rolls up to the client');
 
+console.log('targets');
+const tg = () => env.sheets['Targets'].slice(1).filter(x => x[0] !== '').map(x => [x[0] instanceof Date ? x[0].toISOString().slice(0, 7) : String(x[0]).slice(0, 7), String(x[1]), x[5]]);
+ok(tg().some(x => x[0] === CUR && x[1] === '101' && x[2] === 1690), 'this month target saved for the one-date plan');
+ok(!tg().some(x => x[1] === '103' && x[0] === CUR && x[2] === 5000), 'missed milestone is not moved into this month by itself');
+// billing in Paymo lowers the unbilled: the target must stay
+F.data.entries.forEach(e => { if (e.project_id === 101) e.billed = true; });
+r = api('syncNow', { token: T });
+ok(r.ok && tg().some(x => x[0] === CUR && x[1] === '101' && x[2] === 1690), 'target stays after billing lowers the unbilled');
+F.data.entries.forEach(e => { if (e.project_id === 101 && e.id !== 3) e.billed = false; });
+// a locked target from last month that was missed
+env.sheets['Targets'].push([F.LAST_MONTH, 103, 'Beta Logo', 12, 'Beta', 5000, new Date()]);
+d = api('dashboard', { token: T }).data;
+const lm = d.billed.find(m => m.month === F.LAST_MONTH);
+eq([lm.target, lm.billed, lm.status], [5000, 1000, 'missed'], 'last month: $1,000 billed (tax and drafts left out) of $5,000 target = missed');
+eq(lm.clients.find(c => c.name === 'Beta').target, 5000, 'missed target shown by client');
+eq(d.billed[0].status, 'current', 'this month is in progress');
+eq(d.needNewDate, 1, 'one project needs a new date');
+// re-project the missed milestone: last month keeps its target
+r = api('savePlan', { token: T, projectId: '103', plan: { method: 'milestones', milestones: [{ date: NEXT1, pct: 50, label: 'Final' }, { date: CUR + '-27', pct: 50, label: 'Deposit' }] } });
+ok(r.ok && r.data.overdue === 0, 'new date clears the missed flag');
+d = api('dashboard', { token: T }).data;
+eq(d.billed.find(m => m.month === F.LAST_MONTH).status, 'missed', 'last month still shows the missed target');
+ok(tg().some(x => x[0] === CUR && x[1] === '103' && x[2] === 2500), 'moved bill now in this month target');
+ok(r.data.targets.length === 2, 'project shows its target history');
+
 console.log('plans survive a sync, Paymo changes flow through');
 F.data.entries.push({ id: 8, project_id: 101, task_id: 1, user_id: 1, date: today, duration: 3600, billed: false });
 F.data.projects.find(p => p.id === 103).invoiced = true;
@@ -137,7 +164,7 @@ ok(r.ok, 'second sync');
 d = api('dashboard', { token: T }).data;
 ok(d.projects.find(p => p.id === '101').plan.notes === 'after sign-off', 'plan kept after sync');
 eq(d.projects.find(p => p.id === '101').unbilled, 1840, 'new hour picked up ($150 more)');
-eq(d.totals.overdue, 0, 'invoiced flat project: past-due milestone cleared');
+eq(d.projects.find(p => p.id === '103').unbilled, 0, 'invoiced flat project: nothing unbilled');
 r = api('savePlan', { token: T, projectId: '106', plan: { method: 'none' } });
 ok(r.ok && r.data.plan === null, 'plan removed');
 ok(env.sheets['Projections'].slice(1).filter(x => String(x[0]) === '106').length === 0, 'row deleted from Projections');

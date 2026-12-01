@@ -131,6 +131,7 @@ const tab = (p, v) => $(p, `[data-view="${v}"]`);
   ok($(p, '#fcl').value === '12' && $$(p, '.pcard').every(c => /Beta/.test(c.textContent)), 'tapping a client shows its projects');
   await click(p, tab(p, 'forecast')); await wait(120);
   ok($(p, 'table.fc') && /Total/.test(text(p)), 'forecast table by client');
+  ok($$(p, '.mrow').length >= 1 && /Billed vs target/.test(text(p)) && /This month/.test(text(p)), 'billed vs target by month');
   await click(p, '[data-by="project"]');
   ok($$(p, 'table.fc a[data-fpid]').length >= 3, 'by project, with links');
 

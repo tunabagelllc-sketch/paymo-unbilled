@@ -19,9 +19,10 @@ var App = (function () {
   var DAY = 86400000;
   var METHODS = ['once', 'monthly', 'milestones', 'hold'];
   // Bump VERSION (and PAGE_VERSION in index.html) with every update, newest first in UPDATES.
-  var VERSION = '1.3';
-  var RULES = 2;          // bump when the unbilled math changes, so old numbers get re-synced right away
+  var VERSION = '1.4';
+  var RULES = 3;          // bump when the unbilled math changes, so old numbers get re-synced right away
   var UPDATES = [
+    ['1.4', 'Dec 1, 2026', 'Billed vs target by month, from your Paymo invoices. A planned bill not billed by the end of its month is marked missed: the month keeps it as a missed target, and the project asks for a new date.'],
     ['1.3', 'Dec 1, 2026', 'When an update changes how unbilled is counted, the numbers re-sync from Paymo by themselves, and the page warns until they do.'],
     ['1.2', 'Dec 1, 2026', 'Version number and this list of updates, at the bottom of every page and in Settings.'],
     ['1.1', 'Dec 1, 2026', 'Only open projects show. Projects archived in Paymo are left out, with their time and expenses.'],
@@ -36,6 +37,8 @@ var App = (function () {
                 'Invoiced this year'],
     'Unbilled time': ['Project ID', 'Task ID', 'Task', 'User', 'Month', 'Hours', 'Rate', 'Amount'],
     'Unbilled items': ['Kind', 'Project ID', 'Client ID', 'Paymo ID', 'Name', 'Date', 'Amount'],
+    'Invoices': ['Paymo ID', 'Number', 'Client ID', 'Client', 'Date', 'Month', 'Status', 'Billed', 'Total'],
+    'Targets': ['Month', 'Project ID', 'Project', 'Client ID', 'Client', 'Amount', 'Updated'],
     'Projections': ['Project ID', 'Project', 'Method', 'Date', 'Every (months)', 'Count', 'Amount', 'Milestones',
                     'Notes', 'Updated by', 'Updated at'],
     'Users': ['Email', 'Name', 'Role', 'Status', 'Last login', 'Requested at', 'Approved by'],
@@ -552,13 +555,22 @@ var App = (function () {
     });
     d.invoices.forEach(function (inv) {
       var c = C[inv.client_id];
-      if (!c || inv.status === 'void') return;
+      if (!c || inv.status === 'void' || inv.status === 'draft') return;
       var day = String(inv.date || '').slice(0, 10);
-      if (day.slice(0, 4) === year) c['Invoiced this year'] += n_(inv.total);
+      if (day.slice(0, 4) === year) c['Invoiced this year'] += n_(inv.total) - n_(inv.tax_amount) - n_(inv.tax2_amount);
       if (!c['Last invoice date'] || day > c['Last invoice date']) {
         c['Last invoice date'] = day; c['Last invoice #'] = String(inv.number || ''); c['Last invoice total'] = money_(inv.total);
       }
     });
+    // invoices (not draft, not void): what was billed, before tax
+    var invRows = d.invoices.filter(function (inv) { return inv.status !== 'void' && inv.status !== 'draft' && inv.date; })
+      .map(function (inv) {
+        var billed = n_(inv.total) - n_(inv.tax_amount) - n_(inv.tax2_amount);
+        if (inv.total === undefined && inv.subtotal !== undefined) billed = n_(inv.subtotal);
+        return { 'Paymo ID': inv.id, 'Number': String(inv.number || ''), 'Client ID': inv.client_id || '',
+                 'Client': (clientById[inv.client_id] || {}).name || '', 'Date': String(inv.date).slice(0, 10),
+                 'Month': String(inv.date).slice(0, 7), 'Status': inv.status || '', 'Billed': money_(billed), 'Total': money_(inv.total) };
+      }).sort(function (a, b) { return a.Date < b.Date ? 1 : -1; });
     var clients = Object.keys(C).map(function (id) {
       var c = C[id];
       c.Unbilled = money_(c.Unbilled); c['Invoiced this year'] = money_(c['Invoiced this year']);
@@ -568,7 +580,7 @@ var App = (function () {
     var timeRows = Object.keys(time).map(function (k) {
       var r = time[k]; r.Hours = Math.round(r.Hours * 100) / 100; r.Amount = money_(r.Amount); return r;
     });
-    return { projects: projects, clients: clients, time: timeRows, items: items,
+    return { projects: projects, clients: clients, time: timeRows, items: items, invoices: invRows,
              stats: { currency: currency, skippedHours: Math.round(skipped.noTask * 100) / 100, otherCurrency: otherCur,
                       entries: d.entries.length } };
   }
@@ -617,6 +629,7 @@ var App = (function () {
     replace_('Clients', r.clients);
     replace_('Unbilled time', r.time);
     replace_('Unbilled items', r.items);
+    replace_('Invoices', r.invoices);
 
     var stats = r.stats;
     stats.projects = r.projects.length; stats.clients = r.clients.length; stats.seconds = Math.round((Date.now() - started) / 1000);
@@ -642,6 +655,7 @@ var App = (function () {
     if (!lock.tryLock(5000)) return 'A sync is already running.';
     try {
       var s = sync_();
+      lockTargets_(null, true);
       cache_().remove('dash');
       return s;
     } catch (e) {
@@ -770,6 +784,7 @@ var App = (function () {
                 'Updated by': norm_(me.Email), 'Updated at': new Date() };
       if (row) { o._row = row._row; write_(t, o); } else append_('Projections', o);
     });
+    lockTargets_(id);
     cache_().remove('dash');
     return project({ id: id });
   }
@@ -796,7 +811,7 @@ var App = (function () {
   function forecastProject_(p, plan, months, today) {
     var cur = months[0], end = months[months.length - 1];
     p.byMonth = months.map(function () { return 0; });
-    p.overdue = 0; p.later = 0; p.notPlanned = 0; p.hold = 0; p.planned = 0; p.next = null;
+    p.overdue = 0; p.later = 0; p.notPlanned = 0; p.hold = 0; p.planned = 0; p.next = null; p.missedItems = [];
     if (!plan) { p.notPlanned = p.unbilled; return p; }
     if (plan.method === 'hold') { p.hold = p.unbilled; return p; }
     var over = 0;
@@ -804,13 +819,14 @@ var App = (function () {
       if (!(it.amount > 0)) return;
       var m = it.date.slice(0, 7);
       if (plan.method === 'monthly') { if (m < cur) return; }       // past monthly bills just drop off
-      else if (it.date < today) { over += it.amount; return; }
+      else if (m < cur) { over += it.amount; p.missedItems.push({ date: it.date, amount: money_(it.amount), label: it.label || '' }); return; }
       if (m > end) { p.later += it.amount; return; }
       p.byMonth[months.indexOf(m)] += it.amount;
       p.planned += it.amount;
       if (!p.next || it.date < p.next.date) p.next = { date: it.date, amount: money_(it.amount) };
     });
     p.overdue = Math.min(over, p.unbilled);
+    if (!p.overdue) p.missedItems = [];
     p.notPlanned = Math.max(0, p.unbilled - p.overdue - p.planned - p.later);
     p.byMonth = p.byMonth.map(money_);
     ['overdue', 'later', 'notPlanned', 'planned'].forEach(function (k) { p[k] = money_(p[k]); });
@@ -824,6 +840,72 @@ var App = (function () {
              time: n_(r['Unbilled time']), flat: n_(r['Unbilled flat']), expenses: n_(r['Unbilled expenses']),
              unbilled: n_(r['Unbilled total']), oldest: dstr_(r['Oldest unbilled']), newest: dstr_(r['Newest unbilled']),
              note: String(r.Note || '') };
+  }
+
+  // ---------- targets: what was planned for each month ----------
+  /**
+   * The current month's target per project is what its plan says for this month. During the month a sync only
+   * raises it (billing lowers the unbilled, which must not lower the target); saving a plan resets that project's
+   * figure. Once the month is over its rows are never touched again, so a missed target stays missed.
+   */
+  function lockTargets_(onlyProject, haveLock) {
+    var today = today_(), cur = today.slice(0, 7), months = monthList_(cur, 1), plans = readPlans_();
+    var want = {};
+    read_('Projects').rows.map(projView_).forEach(function (p) {
+      if (onlyProject !== null && p.id !== String(onlyProject)) return;
+      forecastProject_(p, plans[p.id] || null, months, today);
+      want[p.id] = { amount: p.byMonth[0], name: p.name, clientId: p.clientId, client: p.client };
+    });
+    var run = function () {
+      var t = read_('Targets'), have = {}, drop = [];
+      t.rows.forEach(function (r) { if (mstr_(r.Month) === cur) have[String(r['Project ID'])] = r; });
+      Object.keys(want).forEach(function (id) {
+        var w = want[id], r = have[id];
+        if (r) {
+          var next = onlyProject !== null ? w.amount : Math.max(n_(r.Amount), w.amount);
+          if (next <= 0) { drop.push(r); return; }
+          if (next !== n_(r.Amount)) { r.Amount = next; r.Updated = new Date(); write_(t, r); }
+        } else if (w.amount > 0) {
+          append_('Targets', { 'Month': cur, 'Project ID': Number(id) || id, 'Project': clean_(w.name, 120), 'Client ID': w.clientId,
+                               'Client': clean_(w.client, 120), 'Amount': w.amount, 'Updated': new Date() });
+        }
+      });
+      if (drop.length) deleteRows_(t, drop);
+    };
+    if (haveLock) run(); else withLock_(run);
+  }
+
+  /** Billed (from invoices) vs target, per month, for the last 12 months and this one. */
+  function billedSummary_(today) {
+    var cur = today.slice(0, 7), first = addMonths_(cur + '-01', -12).slice(0, 7), M = {};
+    monthList_(first, 13).forEach(function (m) { M[m] = { month: m, target: 0, billed: 0, clients: {} }; });
+    function cl_(m, id, name) {
+      var c = m.clients[id] || (m.clients[id] = { id: id, name: name || '', target: 0, billed: 0, projects: [] });
+      if (!c.name && name) c.name = name;
+      return c;
+    }
+    read_('Targets').rows.forEach(function (r) {
+      var m = M[mstr_(r.Month)];
+      if (!m) return;
+      var amt = n_(r.Amount), c = cl_(m, String(r['Client ID']), String(r.Client || ''));
+      m.target += amt; c.target += amt;
+      c.projects.push({ id: String(r['Project ID']), name: String(r.Project || ''), amount: amt });
+    });
+    read_('Invoices').rows.forEach(function (r) {
+      var m = M[mstr_(r.Month || r.Date)];
+      if (!m) return;
+      var amt = n_(r.Billed), c = cl_(m, String(r['Client ID']), String(r.Client || ''));
+      m.billed += amt; c.billed += amt;
+    });
+    return Object.keys(M).sort().reverse().map(function (k) {
+      var m = M[k];
+      m.target = money_(m.target); m.billed = money_(m.billed);
+      m.status = k === cur ? 'current' : !m.target ? 'none' : m.billed >= m.target ? 'hit' : 'missed';
+      m.clients = Object.keys(m.clients).map(function (id) {
+        var c = m.clients[id]; c.target = money_(c.target); c.billed = money_(c.billed); return c;
+      }).sort(function (a, b) { return (b.target + b.billed) - (a.target + a.billed); });
+      return m;
+    });
   }
 
   // ---------- what the website reads ----------
@@ -877,7 +959,8 @@ var App = (function () {
       .sort(function (a, b) { return b.unbilled - a.unbilled || a.name.localeCompare(b.name); });
     var out = { months: months, today: today, totals: fix(tot), clients: clients,
                 projects: projects.sort(function (a, b) { return b.unbilled - a.unbilled || a.name.localeCompare(b.name); }),
-                sync: syncInfo_(), oldDays: s.oldDays };
+                sync: syncInfo_(), oldDays: s.oldDays, billed: billedSummary_(today),
+                needNewDate: projects.filter(function (p) { return p.overdue > 0; }).length };
     try { var j = JSON.stringify(out); if (j.length < 90000) cache_().put('dash', j, 300); } catch (e) {}
     return out;
   }
@@ -897,6 +980,9 @@ var App = (function () {
     p.timeRows = read_('Unbilled time').rows.filter(function (x) { return String(x['Project ID']) === id; }).map(function (x) {
       return { task: String(x.Task || ''), user: String(x.User || ''), month: mstr_(x.Month), hours: n_(x.Hours), rate: n_(x.Rate), amount: n_(x.Amount) };
     });
+    p.targets = read_('Targets').rows.filter(function (x) { return String(x['Project ID']) === id; })
+      .map(function (x) { return { month: mstr_(x.Month), amount: n_(x.Amount) }; })
+      .sort(function (a, b) { return a.month < b.month ? 1 : -1; });
     p.other = read_('Unbilled items').rows.filter(function (x) { return String(x['Project ID']) === id; }).map(function (x) {
       return { kind: String(x.Kind), name: String(x.Name || ''), date: dstr_(x.Date), amount: n_(x.Amount) };
     });

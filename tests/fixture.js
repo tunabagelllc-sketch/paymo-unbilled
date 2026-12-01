@@ -2,6 +2,7 @@
 const KEY = 'test-paymo-key-1234567890';
 function nyToday() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); }
 const THIS_YEAR = nyToday().slice(0, 4);
+const LAST_MONTH = (() => { const [y, m] = nyToday().split('-').map(Number); return m === 1 ? (y - 1) + '-12' : y + '-' + String(m - 1).padStart(2, '0'); })();
 
 const data = {
   company: { id: 1, name: 'Mann Sales', default_currency: 'USD', default_price_per_hour: '100' },
@@ -47,7 +48,9 @@ const data = {
   invoices: [
     { id: 1, client_id: 11, number: '1001', status: 'sent', date: THIS_YEAR + '-10-01', total: 1200 },
     { id: 2, client_id: 11, number: '900', status: 'paid', date: (THIS_YEAR - 1) + '-12-01', total: 500 },
-    { id: 3, client_id: 12, number: '1002', status: 'void', date: THIS_YEAR + '-11-01', total: 999 }
+    { id: 3, client_id: 12, number: '1002', status: 'void', date: THIS_YEAR + '-11-01', total: 999 },
+    { id: 4, client_id: 11, number: '1003', status: 'paid', date: LAST_MONTH + '-10', total: 1070, tax_amount: 70 },
+    { id: 5, client_id: 12, number: '1004', status: 'draft', date: LAST_MONTH + '-12', total: 5000 }
   ]
 };
 
@@ -72,4 +75,4 @@ function handle(path, where) {
   return { __status: 404 };
 }
 
-module.exports = { KEY, data, handle, nyToday };
+module.exports = { KEY, data, handle, nyToday, LAST_MONTH };
