@@ -20,9 +20,10 @@ var App = (function () {
   var METHODS = ['once', 'monthly', 'milestones', 'hold', 'bills'];
   var EVERY = [0, 1, 2, 3, 4, 6, 12];
   // Bump VERSION (and PAGE_VERSION in index.html) with every update, newest first in UPDATES.
-  var VERSION = '1.18';
-  var RULES = 8;          // bump when the unbilled math changes, so old numbers get re-synced right away
+  var VERSION = '1.19';
+  var RULES = 9;          // bump when the unbilled math changes, so old numbers get re-synced right away
   var UPDATES = [
+    ['1.19', 'Dec 1, 2026', 'Flat-rate tasks in hourly projects: every task is read from Paymo, billing on a task (by task name in the invoice line) comes off that task, and other billing on the project comes off its flat tasks. Projects show a Tasks list. Project names open the project in Paymo.'],
     ['1.18', 'Dec 1, 2026', 'Overview: "Still to bill this month" lists every project with a bill planned this month that isn\'t billed yet, with the amount left and the planned date.'],
     ['1.17', 'Dec 1, 2026', 'Refresh button at the top of every page (works in the phone app too): pulls the latest from Paymo and reloads the numbers.'],
     ['1.16', 'Dec 1, 2026', 'Draft invoices now count as billed (Paymo already marks their time as billed). Syncing no longer blocks saving plans while it talks to Paymo.'],
@@ -52,6 +53,7 @@ var App = (function () {
                 'Invoiced this year'],
     'Unbilled time': ['Project ID', 'Task ID', 'Task', 'User', 'Month', 'Hours', 'Rate', 'Amount'],
     'Unbilled items': ['Kind', 'Project ID', 'Client ID', 'Paymo ID', 'Name', 'Date', 'Amount'],
+    'Tasks': ['Project ID', 'Task ID', 'Name', 'Kind', 'Price', 'Billed', 'Unbilled', 'Invoiced in Paymo'],
     'Invoices': ['Paymo ID', 'Number', 'Client ID', 'Client', 'Date', 'Month', 'Status', 'Billed', 'Total'],
     'Invoice lines': ['Item ID', 'Invoice ID', 'Number', 'Date', 'Month', 'Client ID', 'Client', 'Item', 'Amount', 'Project ID', 'Project', 'Task ID', 'Matched by', 'Expense'],
     'Line matches': ['Item ID', 'Project ID', 'Set by', 'Set at'],
@@ -67,7 +69,8 @@ var App = (function () {
   var SETTINGS = [
     ['Forecast months', 12, 'How many months ahead the forecast shows (3 to 36).'],
     ['Old after (days)', 60, 'Flag a project when its oldest unbilled work is older than this.'],
-    ['Sync every (hours)', 1, 'How often to pull from Paymo: 1, 2, 4, 6, 8 or 12.']
+    ['Sync every (hours)', 1, 'How often to pull from Paymo: 1, 2, 4, 6, 8 or 12.'],
+    ['Paymo project link', 'https://app.paymoapp.com/#Paymo.module.projectdetails/{id}', 'Opens a project in Paymo. {id} is replaced by the project number.']
   ];
 
   // ---------- sheet helpers ----------
@@ -472,6 +475,15 @@ var App = (function () {
     });
     d.expenses.forEach(function (x) { expById[x.id] = x; });
     var flatTask = function (t) { var p = projById[t.project_id]; return t.flat_billing && p && !p.flat_billing ? t.id : null; };
+    // after the project is known: a task named in the line (longest name wins)
+    var taskIn = function (p, text) {
+      var best = null;
+      (tasksByProj[p.id] || []).forEach(function (t) {
+        var w = words_(t.name);
+        if (w.trim().length >= 3 && text.indexOf(w) >= 0 && (!best || w.length > words_(best.name).length)) best = t;
+      });
+      return best;
+    };
     var out = [];
     d.invoices.forEach(function (inv) {
       if (inv.status === 'void' || !inv.date) return;
@@ -524,11 +536,12 @@ var App = (function () {
             }
           }
         }
+        if (m.p && !m.task && !it.expense_id) { var tk = taskIn(m.p, text); if (tk) m.task = flatTask(tk); }
         out.push({ 'Item ID': it.id, 'Invoice ID': inv.id, 'Number': String(inv.number || ''), 'Date': day, 'Month': day.slice(0, 7),
                    'Client ID': inv.client_id || '', 'Client': (clientById[inv.client_id] || {}).name || '',
                    'Item': clean_(String(it.item || '') + (it.description ? ' - ' + it.description : ''), 200), 'Amount': amt,
                    'Project ID': m.p ? m.p.id : '', 'Project': m.p ? m.p.name || '' : '', 'Task ID': m.task || '',
-                   'Matched by': m.by, 'Expense': !!it.expense_id, _flatTask: m.task || null });
+                   'Matched by': m.by, 'Expense': !!it.expense_id, _flatTask: m.task || null, _time: /total hours/i.test(text) });
       });
     });
     return out;
@@ -604,7 +617,7 @@ var App = (function () {
       if (!l['Project ID'] || l.Expense) return;
       billedAll[l['Project ID']] = (billedAll[l['Project ID']] || 0) + l.Amount;
       if (l._flatTask) billedTask[l._flatTask] = (billedTask[l._flatTask] || 0) + l.Amount;
-      else billedFlat[l['Project ID']] = (billedFlat[l['Project ID']] || 0) + l.Amount;
+      else if (!l._time) billedFlat[l['Project ID']] = (billedFlat[l['Project ID']] || 0) + l.Amount;   // time lines are already counted by Paymo
     });
 
     var items = [];
@@ -619,16 +632,33 @@ var App = (function () {
                    'Name': p.name || '', 'Date': String(p.created_on || '').slice(0, 10), 'Amount': amt });
       seen_(s, String(p.created_on || '').slice(0, 10));
     });
-    // flat-rate tasks inside hourly projects, not invoiced yet
-    d.tasks.forEach(function (t) {
+    // flat-rate tasks inside hourly projects: price minus what was billed on the task; other billing on the
+    // project (not time, not tied to a task) comes off its flat tasks, oldest task first
+    var flatPrice = function (t) {
+      var c = [t.estimated_price, t.price, t.flat_price, t.price_per_hour];
+      for (var i = 0; i < c.length; i++) { var v = num_(c[i]); if (v !== null && v > 0) return v; }
+      return 0;
+    };
+    var taskRows = [], pool = {};
+    d.projects.forEach(function (p) { if (p.billable && !p.flat_billing) pool[p.id] = billedFlat[p.id] || 0; });
+    d.tasks.slice().sort(function (a, b) { return String(a.created_on || '') < String(b.created_on || '') ? -1 : 1; }).forEach(function (t) {
       var p = projById[t.project_id];
-      if (!open_(p) || !p.billable || p.flat_billing || !t.billable || !t.flat_billing || t.invoiced) return;
-      var amt = money_(Math.max(0, n_(t.estimated_price) - (billedTask[t.id] || 0)));
-      if (!amt) return;
+      if (!open_(p) || !p.billable || p.flat_billing) return;
+      var kind = !t.billable ? 'Non-billable' : t.flat_billing ? 'Flat rate' : 'Hourly';
+      var price = kind === 'Flat rate' ? flatPrice(t) : 0, billed = money_(billedTask[t.id] || 0), left = 0;
+      if (kind === 'Flat rate' && !t.invoiced) {
+        left = Math.max(0, price - billed);
+        var take = Math.min(left, pool[p.id] || 0);
+        left -= take; pool[p.id] = (pool[p.id] || 0) - take; billed = money_(billed + take);
+        left = money_(left);
+      }
+      taskRows.push({ 'Project ID': p.id, 'Task ID': t.id, 'Name': t.name || '', 'Kind': kind, 'Price': kind === 'Flat rate' ? price : '',
+                      'Billed': billed, 'Unbilled': left, 'Invoiced in Paymo': !!t.invoiced });
+      if (!left) return;
       var s = proj_(p.id);
-      s['Unbilled flat'] += amt;
+      s['Unbilled flat'] += left;
       items.push({ 'Kind': 'Flat task', 'Project ID': p.id, 'Client ID': p.client_id || '', 'Paymo ID': t.id,
-                   'Name': t.name || '', 'Date': String(t.created_on || '').slice(0, 10), 'Amount': amt });
+                   'Name': t.name || '', 'Date': String(t.created_on || '').slice(0, 10), 'Amount': left });
       seen_(s, String(t.created_on || '').slice(0, 10));
     });
     // expenses are left out completely (billed separately)
@@ -680,8 +710,8 @@ var App = (function () {
     var timeRows = Object.keys(time).map(function (k) {
       var r = time[k]; r.Hours = Math.round(r.Hours * 100) / 100; r.Amount = money_(r.Amount); return r;
     });
-    var lineRows = L.map(function (l) { delete l._flatTask; return l; });
-    return { projects: projects, clients: clients, time: timeRows, items: items, invoices: invRows, lines: lineRows,
+    var lineRows = L.map(function (l) { delete l._flatTask; delete l._time; return l; });
+    return { projects: projects, clients: clients, time: timeRows, items: items, invoices: invRows, lines: lineRows, tasks: taskRows,
              stats: { currency: currency, skippedHours: Math.round(skipped.noTask * 100) / 100, otherCurrency: otherCur,
                       entries: d.entries.length } };
   }
@@ -702,6 +732,14 @@ var App = (function () {
 
     // unbilled time: one request per client that has hourly billable projects
     var hourly = projects.filter(function (p) { return p.billable && !p.flat_billing && p.active !== false; });
+    // every task of open hourly projects, asked for per project so none are left out
+    var haveT = {};
+    tasks.forEach(function (t) { haveT[t.id] = 1; });
+    hourly.forEach(function (p) {
+      try {
+        list_('tasks', key, { where: 'project_id=' + p.id }).forEach(function (t) { if (!haveT[t.id]) { tasks.push(t); haveT[t.id] = 1; } });
+      } catch (e) { if (/API key/.test(e.message)) throw e; }
+    });
     var clientIds = {}, noClient = [];
     hourly.forEach(function (p) { if (p.client_id) clientIds[p.client_id] = 1; else noClient.push(p.id); });
     var entries = [];
@@ -735,6 +773,7 @@ var App = (function () {
       replace_('Unbilled items', r.items);
       replace_('Invoices', r.invoices);
       replace_('Invoice lines', r.lines);
+      replace_('Tasks', r.tasks);
     });
 
     var stats = r.stats;
@@ -787,9 +826,11 @@ var App = (function () {
     var map = {};
     read_('Settings').rows.forEach(function (r) { map[r.Setting] = r.Value; });
     var every = Number(map['Sync every (hours)']) || 1;
+    var link = String(map['Paymo project link'] || SETTINGS[3][1]);
     return { months: Math.min(36, Math.max(3, Number(map['Forecast months']) || 12)),
              oldDays: Number(map['Old after (days)']) || 60,
-             every: [1, 2, 4, 6, 8, 12].indexOf(every) >= 0 ? every : 1 };
+             every: [1, 2, 4, 6, 8, 12].indexOf(every) >= 0 ? every : 1,
+             link: /^https:\/\/[^\s]+\{id\}/.test(link) ? link : SETTINGS[3][1] };
   }
   function syncInfo_() {
     var p = props_(), last = Number(p.getProperty('LAST_SYNC') || 0), stats = {};
@@ -800,7 +841,7 @@ var App = (function () {
   }
   function getSettings() {
     var s = settings_(), p = props_(), k = p.getProperty('PAYMO_KEY') || '';
-    return { months: s.months, oldDays: s.oldDays, every: s.every, key: k ? '••••' + k.slice(-4) : '', version: VERSION, updates: UPDATES,
+    return { months: s.months, oldDays: s.oldDays, every: s.every, link: s.link, key: k ? '••••' + k.slice(-4) : '', version: VERSION, updates: UPDATES,
              sync: syncInfo_(), siteUrl: appUrl_(),
              errors: read_('Log').rows.slice(-20).reverse().map(function (r) { return { time: fmt_(r.Time), msg: String(r.Message || '') }; }) };
   }
@@ -811,8 +852,14 @@ var App = (function () {
       if (isNaN(n) || n < v[k][1] || n > v[k][2]) throw new Error(k + ' must be between ' + v[k][1] + ' and ' + v[k][2] + '.');
     });
     if ([1, 2, 4, 6, 8, 12].indexOf(Number(a.every)) < 0) throw new Error('Sync every (hours) must be 1, 2, 4, 6, 8 or 12.');
-    var t = read_('Settings');
-    t.rows.forEach(function (r) { if (v[r.Setting]) { r.Value = Number(v[r.Setting][0]); write_(t, r); } });
+    var link = a.link === undefined ? null : String(a.link).trim();
+    if (link !== null && !/^https:\/\/[^\s]+\{id\}/.test(link)) throw new Error('The Paymo link must start with https:// and contain {id}.');
+    var t = read_('Settings'), hadLink = false;
+    t.rows.forEach(function (r) {
+      if (v[r.Setting]) { r.Value = Number(v[r.Setting][0]); write_(t, r); }
+      if (r.Setting === 'Paymo project link') { hadLink = true; if (link !== null) { r.Value = link; write_(t, r); } }
+    });
+    if (!hadLink && link !== null) append_('Settings', { 'Setting': 'Paymo project link', 'Value': link, 'What it means': SETTINGS[3][2] });
     cache_().remove('dash');
     return getSettings();
   }
@@ -1253,7 +1300,7 @@ var App = (function () {
       .sort(function (a, b) { return b.unbilled - a.unbilled || a.name.localeCompare(b.name); });
     var out = { version: VERSION, months: months, today: today, totals: fix(tot), clients: clients,
                 projects: projects.sort(function (a, b) { return b.unbilled - a.unbilled || a.name.localeCompare(b.name); }),
-                sync: syncInfo_(), oldDays: s.oldDays, billed: billedSummary_(today, months, projects),
+                sync: syncInfo_(), oldDays: s.oldDays, paymoLink: s.link, billed: billedSummary_(today, months, projects),
                 needNewDate: projects.filter(function (p) { return p.overdue > 0; }).length, unmatched: unmatched_(today) };
     try { var j = JSON.stringify(out); if (j.length < 90000) cache_().put('dash', j, 300); } catch (e) {}
     return out;
@@ -1268,6 +1315,7 @@ var App = (function () {
     forecastProject_(p, plan, months, today);
     p.plan = plan;
     p.version = VERSION;
+    p.paymoLink = s.link;
     p.months = months;
     p.items = planItems_(plan, p.unbilled, months[months.length - 1], months[0]).map(function (it) {
       return { date: it.date, amount: money_(it.amount), label: it.label || '', bill: it.bill, key: it.key || '', repeat: !!it.repeat, changed: !!it.changed };
@@ -1278,6 +1326,9 @@ var App = (function () {
     p.targets = read_('Targets').rows.filter(function (x) { return String(x['Project ID']) === id; })
       .map(function (x) { return { month: mstr_(x.Month), amount: n_(x.Amount) }; })
       .sort(function (a, b) { return a.month < b.month ? 1 : -1; });
+    p.tasks = read_('Tasks').rows.filter(function (x) { return String(x['Project ID']) === id && x.Kind === 'Flat rate'; }).map(function (x) {
+      return { id: String(x['Task ID']), name: String(x.Name || ''), price: n_(x.Price), billed: n_(x.Billed), left: n_(x.Unbilled), invoiced: bool_(x['Invoiced in Paymo']) };
+    });
     p.lines = read_('Invoice lines').rows.filter(function (x) { return String(x['Project ID']) === id && !bool_(x.Expense); }).map(function (x) {
       return { itemId: String(x['Item ID']), number: String(x.Number || ''), date: dstr_(x.Date), item: String(x.Item || ''),
                amount: n_(x.Amount), by: String(x['Matched by'] || ''), expense: bool_(x.Expense) };

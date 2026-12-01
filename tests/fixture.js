@@ -46,7 +46,7 @@ const data = {
     { id: 3, project_id: null, client_id: 12, amount: 40, currency: 'USD', date: '2026-11-01', notes: 'Courier', invoiced: false }
   ],
   invoices: [
-    { id: 1, client_id: 11, number: '1001', status: 'sent', date: THIS_YEAR + '-10-01', total: 1200, invoiceitems: [{ id: 501, item: 'Acme Website', description: 'Design work', price_unit: 1200, quantity: 1 }] },
+    { id: 1, client_id: 11, number: '1001', status: 'sent', date: THIS_YEAR + '-10-01', total: 1200, invoiceitems: [{ id: 501, item: 'Acme Website', description: 'Total Hours: 8 hrs', price_unit: 1200, quantity: 1 }] },
     { id: 2, client_id: 11, number: '900', status: 'paid', date: (THIS_YEAR - 1) + '-12-01', total: 500 },
     { id: 3, client_id: 12, number: '1002', status: 'void', date: THIS_YEAR + '-11-01', total: 999 },
     { id: 4, client_id: 11, number: '1003', status: 'paid', date: LAST_MONTH + '-10', total: 1070, tax_amount: 70, invoiceitems: [{ id: 502, item: 'Deposit', description: 'Kickoff', price_unit: 1000, quantity: 1 }] },
@@ -62,6 +62,8 @@ function handle(path, where) {
   if (path === 'clients') return { clients: d.clients };
   if (path === 'projects') return { projects: d.projects };
   if (path === 'tasks') {
+    const pm = where.match(/project_id=(\d+)/);
+    if (pm) return { tasks: d.tasks.concat(d.hiddenTasks, d.extraTasks || []).filter(t => String(t.project_id) === pm[1]) };
     const m = where.match(/id in \(([\d,]+)\)/);
     if (m) { const ids = m[1].split(',').map(Number); return { tasks: d.tasks.concat(d.hiddenTasks).filter(t => ids.includes(t.id)) }; }
     return { tasks: d.tasks };

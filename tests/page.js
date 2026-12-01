@@ -45,6 +45,7 @@ async function click(p, sel) { const e = typeof sel === 'string' ? $(p, sel) : s
 async function change(p, el, v) { el.value = v; el.dispatchEvent(new p.w.Event('change')); await wait(60); }
 function lastPin(to) { return env.mails.filter(m => m.to === to).pop().subject.match(/(\d{6})/)[1]; }
 const tab = (p, v) => $(p, `[data-view="${v}"]`);
+const S_VIEW = (p) => $(p, 'nav .tab.on') && $(p, 'nav .tab.on').dataset.view;
 
 (async () => {
   console.log('login');
@@ -93,6 +94,9 @@ const tab = (p, v) => $(p, `[data-view="${v}"]`);
   await click(p, tab(p, 'projects')); await wait(100);
   ok($('.chips button.on'.length ? p : p, '.chips button.on').textContent.startsWith('Needs plan') && /still needs a billing plan/.test(text(p)), 'opens on Needs plan with the total to plan');
   ok($$(p, '.pcard').length === 4 && /to plan/.test($$(p, '.pcard')[0].textContent), '4 projects to plan, amount to plan shown');
+  let opened = null; p.w.open = (u) => { opened = u; };
+  $$(p, '.pcard [data-paymo]')[0].dispatchEvent(new p.w.MouseEvent('click', { bubbles: true }));
+  ok(opened && /app\.paymoapp\.com/.test(opened) && S_VIEW(p) === 'projects', 'Paymo icon opens the project in Paymo, not the detail page');
   ok($$(p, '.pcard')[0].textContent.includes('Beta Logo') && $$(p, '.pcard')[0].textContent.includes('$5,000'), 'biggest first');
   await click(p, '[data-show="all"]');
   ok($$(p, '.pcard').length === 5, 'All projects shows the $0 one too');

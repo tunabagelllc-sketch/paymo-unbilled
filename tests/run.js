@@ -58,7 +58,7 @@ console.log('sync');
 r = api('syncNow', { token: T });
 ok(r.ok, 'sync works (after a 429 retry): ' + (r.error || ''));
 ok(paymo._limited, 'a 429 from Paymo was waited out');
-ok(env.fetchLog.some(u => /PAYMO tasks id in \(5,6\)/.test(u) || /PAYMO tasks id in \(6,5\)/.test(u)), 'tasks missing from the list were asked for by id');
+ok(env.fetchLog.some(u => /PAYMO tasks project_id=106/.test(u)), 'tasks asked for per open hourly project, so none are missed');
 ok(env.fetchLog.some(u => u === 'PAYMO invoices ') , 'invoice filter refused -> fell back to the plain list');
 const projRows = env.sheets['Projects'].slice(1).filter(x => x[0] !== '');
 const P = {}; projRows.forEach(x => { P[x[0]] = x; });
@@ -241,7 +241,7 @@ ok(env.sheets['Projections'].slice(1).filter(x => String(x[0]) === '106').length
 
 console.log('expenses left out');
 F.data.invoices.push({ id: 9, client_id: 11, number: '1007', status: 'sent', date: CUR + '-04', total: 600,
-  invoiceitems: [{ id: 506, item: 'Acme Website', description: 'more design', price_unit: 400, quantity: 1 }, { id: 507, item: 'Stock photos', price_unit: 200, quantity: 1, expense_id: 1 }] });
+  invoiceitems: [{ id: 506, item: 'Acme Website', description: 'Total Hours: 3 hrs', price_unit: 400, quantity: 1 }, { id: 507, item: 'Stock photos', price_unit: 200, quantity: 1, expense_id: 1 }] });
 const before = api('dashboard', { token: T }).data.billed.find(m => m.month === CUR).billed;
 api('syncNow', { token: T });
 d = api('dashboard', { token: T }).data;
@@ -249,18 +249,39 @@ eq(Math.round((d.billed.find(m => m.month === CUR).billed - before) * 100) / 100
 ok(!d.unmatched.some(u => u.itemId === '507'), 'expense line not asked to be matched');
 ok(!api('project', { token: T, id: '101' }).data.lines.some(l => l.itemId === '507'), 'expense line not in billed so far');
 
+console.log('flat-rate tasks in an hourly project');
+F.data.clients.push({ id: 14, name: 'Ware Co', active: true });
+F.data.projects.push({ id: 110, name: 'Wall Art', client_id: 14, active: true, billable: true, flat_billing: false, hourly_billing_mode: 'task', created_on: '2026-10-01T00:00:00Z' });
+F.data.extraTasks = [   // only returned when asked for by project
+  { id: 20, project_id: 110, name: 'Alexandria, VA', billable: true, flat_billing: true, estimated_price: 2000, created_on: '2026-10-01T00:00:00Z' },
+  { id: 21, project_id: 110, name: 'Park Hill, Denver', billable: true, flat_billing: true, price_per_hour: 2000, created_on: '2026-10-02T00:00:00Z' }];
+F.data.invoices.push({ id: 10, client_id: 14, number: '1010', status: 'sent', date: CUR + '-05', total: 1500, invoiceitems: [
+  { id: 510, item: 'Park Hill, Denver', description: 'Deposit', price_unit: 1000, quantity: 1 },
+  { id: 511, item: 'Kickoff', description: 'Deposit', price_unit: 500, quantity: 1 }] });
+api('syncNow', { token: T });
+let wa = api('project', { token: T, id: '110' }).data;
+eq(wa.tasks.map(t => [t.name, t.price, t.billed, t.left]), [['Alexandria, VA', 2000, 500, 1500], ['Park Hill, Denver', 2000, 1000, 1000]],
+   'each flat task: price (even when set as the task rate), billed on it, and other project billing off the oldest task');
+eq(wa.unbilled, 2500, 'project unbilled = what is left on its flat tasks');
+eq(wa.lines.map(l => l.by).sort(), ['Only open project', 'Task name'], 'lines tied to the project (one by task name)');
+ok(/projectdetails\/\{id\}/.test(api('dashboard', { token: T }).data.paymoLink), 'Paymo link template sent to the page');
+r = api('saveSettings', { token: T, months: 12, oldDays: 60, every: 1, link: 'nope' });
+ok(!r.ok && /\{id\}/.test(r.error), 'bad Paymo link refused');
+r = api('saveSettings', { token: T, months: 12, oldDays: 60, every: 1, link: 'https://app.paymoapp.com/#Paymo.module.projects/{id}' });
+ok(r.ok && r.data.link === 'https://app.paymoapp.com/#Paymo.module.projects/{id}', 'Paymo link saved');
+
 console.log('timer');
 env.props.SYNC_RULES = '1';
 ok(api('dashboard', { token: T }).data.sync.outdated === true, 'numbers from older rules are flagged');
 fresh();
-ok(C.syncPaymo({}).projects === 5, 'timer re-syncs right away when the rules changed');
+ok(C.syncPaymo({}).projects === 6, 'timer re-syncs right away when the rules changed');
 ok(api('dashboard', { token: T }).data.sync.outdated === false, 'flag clears after the sync');
 fresh();
 ok(/Not time yet/.test(String(C.syncPaymo({}))), 'timer skips when the last sync is recent');
 env.props.LAST_SYNC = String(Date.now() - 2 * 3600000);
 fresh();
 const s = C.syncPaymo({});
-ok(s && s.projects === 5, 'timer syncs when it is due');
+ok(s && s.projects === 6, 'timer syncs when it is due');
 
 console.log('permissions');
 r = api('requestPin', { email: 'someone@else.com' });
