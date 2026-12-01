@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#1f4e79">
-<meta name="pu-version" content="1.10">
+<meta name="pu-version" content="1.11">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Unbilled">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http:%2F%2Fwww.w3.org%2F2000%2Fsvg%22 viewBox=%220 0 24 24%22%3E%3Crect width=%2224%22 height=%2224%22 rx=%225%22 fill=%22%231f4e79%22%2F%3E%3Cpath d=%22M12.8 5v1.6c1.6.3 2.7 1.3 2.9 2.8h-2c-.1-.7-.8-1.2-1.9-1.2-1.2 0-1.8.5-1.8 1.1 0 .7.6 1 2.2 1.4 2.3.5 3.7 1.3 3.7 3.2 0 1.6-1.2 2.7-3.1 3V19h-1.6v-1.6c-1.9-.3-3.2-1.4-3.3-3.1h2c.1.8.9 1.4 2.1 1.4 1.3 0 2-.5 2-1.2s-.6-1.1-2.3-1.5c-2.1-.5-3.6-1.2-3.6-3.1 0-1.5 1.2-2.6 3-2.9V5z%22 fill=%22%23fff%22%2F%3E%3C%2Fsvg%3E">
@@ -135,6 +135,9 @@ details summary{cursor:pointer;font-weight:800;padding:6px 0}
 .savebar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0;background:var(--card);padding:8px 0}
 .savebar.sticky{position:sticky;bottom:0;z-index:5;border-top:1px solid var(--line)}
 @media(max-width:600px){.savebar.sticky{bottom:calc(64px + env(safe-area-inset-bottom))}}
+.chips .cnt{display:inline-block;min-width:20px;padding:0 6px;margin-left:4px;border-radius:999px;background:var(--gry);color:var(--mute);font-size:12px}
+.chips button.on .cnt{background:rgba(255,255,255,.25);color:inherit}
+.needsum{background:var(--ambbg);color:var(--ink);border-radius:12px;padding:12px 14px;margin:0 0 10px}.needsum b{color:var(--amb);font-size:18px}
 .bform{border:1px solid var(--line);border-radius:12px;padding:12px;margin:4px 0 12px;background:var(--bg)}
 .more{margin-top:12px}
 .mrow{border-top:1px solid var(--line);padding:4px 0}.mrow:first-of-type{border-top:0}
@@ -192,11 +195,11 @@ window.addEventListener('unhandledrejection', function (ev) { window.onerror('Un
 {
 // If this page is ever hosted outside Google (e.g. GitHub Pages), put the web app /exec link here.
 const API = '';
-const PAGE_VERSION = '1.10';   // keep in step with VERSION in app.js
+const PAGE_VERSION = '1.11';   // keep in step with VERSION in app.js
 const KEY = 'pu_token';
 const S = { token: get(KEY), me: null, view: 'overview', data: {}, busy: false,
   login: { step: 'email', email: get('pu_email') || '', name: '' },
-  f: { q: '', show: 'unbilled', client: '', sort: 'amount' }, fc: { by: 'client' },
+  f: { q: '', show: 'needs', client: '', sort: 'amount' }, fc: { by: 'client' },
   pid: null, proj: null, draft: null, from: 'projects', confirm: null };
 
 function get(k){ try { return localStorage.getItem(k) || ''; } catch(e){ return ''; } }
@@ -423,7 +426,7 @@ function planText(p){
 }
 function planBadges(p){
   const out = [];
-  if (p.unbilled > 0 && !p.plan) out.push('<span class="badge b-amb">No plan</span>');
+  if (p.notPlanned > 0 && S.view !== 'projects') out.push(`<span class="badge b-amb">Needs plan ${money(p.notPlanned)}</span>`);
   if (p.overdue > 0) out.push(`<span class="badge b-red">${money(p.overdue)} missed · needs a new date</span>`);
   if (p.plan && p.plan.method === 'hold') out.push('<span class="badge b-gry">On hold</span>');
   if (p.old) out.push(`<span class="badge b-amb">${p.ageDays} days old</span>`);
@@ -431,7 +434,17 @@ function planBadges(p){
   return out.join('');
 }
 function pcard(p){
-  const pt = planText(p);
+  const pt = planText(p), needsView = S.view === 'projects' && S.f.show === 'needs';
+  if (needsView) {
+    const sub = [p.client, p.type === 'Hourly' ? hrs(p.hours) : p.type].filter(Boolean).join(' · ');
+    const part = p.notPlanned < p.unbilled;
+    return `<button class="pcard ${p.overdue > 0 ? 'over' : ''}" data-pid="${esc(p.id)}">
+      <div><div class="t">${esc(p.name)}</div><div class="sub">${esc(sub)}</div></div>
+      <div class="amt amb-t">${money(p.notPlanned)}<div class="small mute" style="font-weight:600">to plan</div></div>
+      <div class="plan">${part ? `<span class="badge b-blu">${money(p.unbilled - p.notPlanned - p.overdue)} already planned</span>` : '<span class="badge b-amb">Nothing planned yet</span>'}
+        ${p.overdue > 0 ? `<span class="badge b-red">${money(p.overdue)} missed</span>` : ''}${p.old ? `<span class="badge b-gry">${p.ageDays} days old</span>` : ''}
+        <span class="mute">${money(p.unbilled)} unbilled${pt ? ' · ' + esc(pt) : ''}</span></div></button>`;
+  }
   const sub = [p.client, p.type === 'Hourly' ? hrs(p.hours) : p.type].filter(Boolean).join(' · ');
   const next = p.next ? ' · next ' + money(p.next.amount) + ' ' + dshort(p.next.date) : '';
   return `<button class="pcard ${p.overdue > 0 ? 'over' : ''}" data-pid="${esc(p.id)}">
@@ -449,28 +462,28 @@ function overviewView(){
   const thisM = (d.billed || [])[0] || { billed: 0, target: 0 }, lastM = (d.billed || [])[1];
   const rows = d.months.map((m, i) => ({ lab: mlabel(m, true), amt: t.byMonth[i], cls: '' }));
   const extra = [
-    { lab: 'Missed', amt: t.overdue, cls: 'red' }, { lab: 'Not planned', amt: t.notPlanned, cls: 'amb' },
+    { lab: 'Missed', amt: t.overdue, cls: 'red' }, { lab: 'Needs plan', amt: t.notPlanned, cls: 'amb' },
     { lab: 'On hold', amt: t.hold, cls: 'gry' }, { lab: 'Later', amt: t.later, cls: '' }].filter(x => x.amt > 0);
   const max = Math.max(1, ...rows.map(r => r.amt), ...extra.map(r => r.amt));
   const bar = r => `<div class="brow"><span class="lab">${esc(r.lab)}</span><div class="track"><div class="fill ${r.cls}" style="width:${Math.max(r.amt > 0 ? 1.5 : 0, r.amt / max * 100)}%"></div></div><span class="amt">${money(r.amt)}</span></div>`;
   const past = d.projects.filter(p => p.overdue > 0).sort((a, b) => b.overdue - a.overdue);
-  const noplan = d.projects.filter(p => p.unbilled > 0 && !p.plan);
+  const noplan = d.projects.filter(p => p.notPlanned > 0).sort((a, b) => b.notPlanned - a.notPlanned);
   const attention = past.concat(noplan.filter(p => !past.includes(p))).slice(0, 8);
   return `${syncLine(d)}
     <div class="tiles">
       <button class="tile" data-go="unbilled"><span>Unbilled now</span><b>${money(t.unbilled)}</b><small>${d.projects.filter(p => p.unbilled > 0).length} projects</small></button>
       <button class="tile ${t.overdue > 0 ? 'red' : ''}" data-go="overdue"><span>Missed</span><b>${money(t.overdue)}</b><small>${d.needNewDate} need${d.needNewDate === 1 ? 's' : ''} a new date</small></button>
       <button class="tile" data-go="billed"><span>Billed this month</span><b>${money(thisM.billed)}</b><small>${thisM.target ? 'of ' + money(thisM.target) + ' target (' + Math.round(thisM.billed / thisM.target * 100) + '%)' : 'no target set'}</small></button>
-      <button class="tile ${t.notPlanned > 0 ? 'amb' : ''}" data-go="noplan"><span>Not planned</span><b>${money(t.notPlanned)}</b><small>${t.noPlan} project${t.noPlan === 1 ? '' : 's'} with no plan</small></button>
+      <button class="tile ${t.notPlanned > 0 ? 'amb' : ''}" data-go="needs"><span>Needs plan</span><b>${money(t.notPlanned)}</b><small>${d.projects.filter(p => p.notPlanned > 0).length} project${d.projects.filter(p => p.notPlanned > 0).length === 1 ? '' : 's'} to plan</small></button>
     </div>
     ${d.unmatched && d.unmatched.length ? `<div class="msg info">${d.unmatched.length} invoice line${d.unmatched.length === 1 ? '' : 's'} (${money(d.unmatched.reduce((a, x) => a + x.amount, 0))}) couldn't be matched to a project. <a href="#" data-go="unmatched">Match ${d.unmatched.length === 1 ? 'it' : 'them'}</a></div>` : ''}
     ${lastM && lastM.status === 'missed' ? `<div class="msg err">${mlabel(lastM.month)}: billed ${money(lastM.billed)} of a ${money(lastM.target)} target. Missed by ${money(lastM.target - lastM.billed)}. <a href="#" data-go="billed">See why</a></div>` : ''}
     ${lastM && lastM.status === 'hit' ? `<div class="msg ok">${mlabel(lastM.month)}: hit the target. Billed ${money(lastM.billed)} of ${money(lastM.target)}.</div>` : ''}
     <div class="card"><h2>When it gets billed</h2>
       <div class="bars">${rows.map(bar).join('')}${extra.length ? '<div class="sep"></div>' + extra.map(bar).join('') : ''}</div>
-      <p class="small mute" style="margin-bottom:0">Each month adds up the billing plans you set per project. "Not planned" is unbilled work no plan covers yet.</p></div>
+      <p class="small mute" style="margin-bottom:0">Each month adds up the billing plans you set per project. "Needs plan" is unbilled work no bill covers yet.</p></div>
     ${attention.length ? `<div class="card"><h2>Needs a look</h2><div class="plist">${attention.map(pcard).join('')}</div>
-      ${noplan.length + past.length > attention.length ? `<button class="link" data-go="noplan">See all</button>` : ''}</div>` : ''}`;
+      ${noplan.length + past.length > attention.length ? `<button class="link" data-go="needs">See all</button>` : ''}</div>` : ''}`;
 }
 function bindOverview(){
   bindPcards();
@@ -484,20 +497,24 @@ function bindOverview(){
 }
 
 // ---------------- projects ----------------
-const SHOWS = [['unbilled','Unbilled'],['noplan','No plan'],['overdue','Needs new date'],['hold','On hold'],['planned','Planned'],['all','All projects']];
+const SHOWS = [['needs','Needs plan'],['overdue','Needs new date'],['planned','Planned'],['hold','On hold'],['unbilled','All unbilled'],['all','All projects']];
+function showTest(f, p){
+  if (f === 'needs') return p.notPlanned > 0;
+  if (f === 'unbilled') return p.unbilled > 0;
+  if (f === 'noplan') return p.unbilled > 0 && !p.plan;
+  if (f === 'overdue') return p.overdue > 0;
+  if (f === 'hold') return p.plan && p.plan.method === 'hold';
+  if (f === 'planned') return p.plan && p.plan.method !== 'hold' && (p.plan.bills || []).length > 0;
+  return true;
+}
 function filtered(){
   const d = S.data.dash, f = S.f, q = f.q.trim().toLowerCase();
   let list = d.projects.filter(p => {
     if (f.client && p.clientId !== f.client) return false;
     if (q && !(p.name.toLowerCase().includes(q) || p.client.toLowerCase().includes(q))) return false;
-    if (f.show === 'unbilled') return p.unbilled > 0;
-    if (f.show === 'noplan') return p.unbilled > 0 && !p.plan;
-    if (f.show === 'overdue') return p.overdue > 0;
-    if (f.show === 'hold') return p.plan && p.plan.method === 'hold';
-    if (f.show === 'planned') return p.plan && p.plan.method !== 'hold';
-    return true;
+    return showTest(f.show, p);
   });
-  const by = { amount: (a, b) => b.unbilled - a.unbilled, oldest: (a, b) => (b.ageDays || -1) - (a.ageDays || -1),
+  const by = { amount: f.show === 'needs' ? (a, b) => b.notPlanned - a.notPlanned : (a, b) => b.unbilled - a.unbilled, oldest: (a, b) => (b.ageDays || -1) - (a.ageDays || -1),
                next: (a, b) => (a.next ? a.next.date : '9') < (b.next ? b.next.date : '9') ? -1 : 1, name: (a, b) => a.name.localeCompare(b.name) };
   return list.sort(by[f.sort] || by.amount);
 }
@@ -505,7 +522,8 @@ function projectsView(){
   const d = S.data.dash;
   if (!d) return spinner();
   const list = filtered(), f = S.f;
-  const sum = list.reduce((a, p) => a + p.unbilled, 0);
+  const needs = f.show === 'needs', sum = list.reduce((a, p) => a + (needs ? p.notPlanned : p.unbilled), 0);
+  const base = d.projects.filter(p => (!f.client || p.clientId === f.client));
   const clients = d.clients.filter(c => d.projects.some(p => p.clientId === c.id));
   return `${syncLine(d)}
     <div class="tools">
@@ -513,8 +531,9 @@ function projectsView(){
       <select id="fcl" aria-label="Client"><option value="">All clients</option>${clients.map(c => `<option value="${esc(c.id)}" ${f.client===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select>
       <select id="fsort" aria-label="Sort"><option value="amount" ${f.sort==='amount'?'selected':''}>Biggest first</option><option value="oldest" ${f.sort==='oldest'?'selected':''}>Oldest work first</option><option value="next" ${f.sort==='next'?'selected':''}>Next bill first</option><option value="name" ${f.sort==='name'?'selected':''}>A to Z</option></select>
     </div>
-    <div class="chips">${SHOWS.map(s => `<button data-show="${s[0]}" class="${f.show===s[0]?'on':''}">${s[1]}</button>`).join('')}</div>
-    <p class="small mute" style="margin:0 0 8px">${list.length} project${list.length===1?'':'s'} · ${money(sum)} unbilled</p>
+    <div class="chips">${SHOWS.map(s => { const n = s[0] === 'all' ? 0 : base.filter(p => showTest(s[0], p)).length; return `<button data-show="${s[0]}" class="${f.show===s[0]?'on':''}">${s[1]}${n ? ` <span class="cnt">${n}</span>` : ''}</button>`; }).join('')}</div>
+    ${needs ? `<div class="needsum"><b>${money(sum)}</b> still needs a billing plan, across ${list.length} project${list.length===1?'':'s'}.<div class="small mute">Projects with no bills yet, and projects whose bills don't cover all of the unbilled. Tap one to add a bill.</div></div>`
+      : `<p class="small mute" style="margin:0 0 8px">${list.length} project${list.length===1?'':'s'} · ${money(sum)} unbilled</p>`}
     <div class="plist" id="plist">${list.map(pcard).join('') || '<div class="card empty">No projects here.</div>'}</div>`;
 }
 function bindProjects(){
@@ -558,7 +577,7 @@ function forecastView(){
   rows = rows.filter(r => r.unbilled > 0 || r.months.some(v => v > 0));
   const total = (k, i) => rows.reduce((a, r) => a + (i == null ? r[k] : r.months[i]), 0);
   const cell = (v, cls) => `<td class="n ${v ? cls || '' : 'z'}">${v ? money(v) : '–'}</td>`;
-  const head = `<tr><th>${by === 'client' ? 'Client' : 'Project'}</th><th class="n">Missed</th>${d.months.map(m => `<th class="n">${mlabel(m, true)}</th>`).join('')}<th class="n">Later</th><th class="n">Not planned</th><th class="n">On hold</th></tr>`;
+  const head = `<tr><th>${by === 'client' ? 'Client' : 'Project'}</th><th class="n">Missed</th>${d.months.map(m => `<th class="n">${mlabel(m, true)}</th>`).join('')}<th class="n">Later</th><th class="n">Needs plan</th><th class="n">On hold</th></tr>`;
   const body = rows.map(r => `<tr><td>${r.pid ? `<a href="#" data-fpid="${esc(r.pid)}">${esc(r.name)}</a><div class="small mute">${esc(r.sub)}</div>` : esc(r.name)}</td>${cell(r.overdue, 'over')}${r.months.map(v => cell(v)).join('')}${cell(r.later)}${cell(r.notPlanned)}${cell(r.hold)}</tr>`).join('');
   const tot = `<tr class="tot"><td>Total</td>${cell(total('overdue'), 'over')}${d.months.map((m, i) => cell(total(null, i))).join('')}${cell(total('later'))}${cell(total('notPlanned'))}${cell(total('hold'))}</tr>`;
   return `${syncLine(d)}${billedCard(d)}<div class="card"><div class="row" style="align-items:center;margin-bottom:6px"><h2 style="margin:0">Billing forecast</h2>

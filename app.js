@@ -20,9 +20,10 @@ var App = (function () {
   var METHODS = ['once', 'monthly', 'milestones', 'hold', 'bills'];
   var EVERY = [0, 1, 2, 3, 4, 6, 12];
   // Bump VERSION (and PAGE_VERSION in index.html) with every update, newest first in UPDATES.
-  var VERSION = '1.10';
+  var VERSION = '1.11';
   var RULES = 6;          // bump when the unbilled math changes, so old numbers get re-synced right away
   var UPDATES = [
+    ['1.11', 'Dec 1, 2026', 'Projects opens on "Needs plan": every project with an amount no bill covers yet, partly planned ones included, showing the amount still to plan. Tabs show counts; "Not planned" is now "Needs plan" everywhere.'],
     ['1.10', 'Dec 1, 2026', 'Unmatched billing: pick projects for many lines (or a whole invoice at once) and save them together. Saving is quick; the numbers refresh from Paymo in the background about a minute later.'],
     ['1.9', 'Dec 1, 2026', 'Adding a bill starts from what isn\'t planned yet (unbilled minus the bills already there), and the plan shows planned vs not planned yet.'],
     ['1.8', 'Dec 1, 2026', 'An open page now notices a new version on its own and shows a yellow "reload" note, instead of only when it was first opened.'],

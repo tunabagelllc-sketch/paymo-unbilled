@@ -77,7 +77,7 @@ const tab = (p, v) => $(p, `[data-view="${v}"]`);
   p = page({ pu_token: token });
   await wait(200);
   ok(/Unbilled now/.test(text(p)) && /\$7,735/.test(text(p)), 'reopening skips login; overview total $7,735');
-  ok(/Not planned/.test(text(p)) && /Needs a look/.test(text(p)), 'not planned + needs a look');
+  ok(/Needs plan/.test(text(p)) && /Needs a look/.test(text(p)), 'needs plan + needs a look');
   ok($$(p, '.brow').length >= 12, 'month bars drawn');
   ok(/1 invoice line \(\$1,000\) couldn't be matched/.test(text(p)), 'home asks to match a billing line');
   await click(p, '[data-go="unmatched"]'); await wait(120);
@@ -90,7 +90,8 @@ const tab = (p, v) => $(p, `[data-view="${v}"]`);
 
   console.log('projects');
   await click(p, tab(p, 'projects')); await wait(100);
-  ok($$(p, '.pcard').length === 4, '4 projects with unbilled');
+  ok($('.chips button.on'.length ? p : p, '.chips button.on').textContent.startsWith('Needs plan') && /still needs a billing plan/.test(text(p)), 'opens on Needs plan with the total to plan');
+  ok($$(p, '.pcard').length === 4 && /to plan/.test($$(p, '.pcard')[0].textContent), '4 projects to plan, amount to plan shown');
   ok($$(p, '.pcard')[0].textContent.includes('Beta Logo') && $$(p, '.pcard')[0].textContent.includes('$5,000'), 'biggest first');
   await click(p, '[data-show="all"]');
   ok($$(p, '.pcard').length === 5, 'All projects shows the $0 one too');
