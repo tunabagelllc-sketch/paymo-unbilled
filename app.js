@@ -20,9 +20,10 @@ var App = (function () {
   var METHODS = ['once', 'monthly', 'milestones', 'hold', 'bills'];
   var EVERY = [0, 1, 2, 3, 4, 6, 12];
   // Bump VERSION (and PAGE_VERSION in index.html) with every update, newest first in UPDATES.
-  var VERSION = '1.20';
+  var VERSION = '1.21';
   var RULES = 9;          // bump when the unbilled math changes, so old numbers get re-synced right away
   var UPDATES = [
+    ['1.21', 'Dec 1, 2026', 'Fix: the Paymo link updates right away instead of after a few minutes.'],
     ['1.20', 'Dec 1, 2026', 'Fix: project links now open the project in Paymo.'],
     ['1.19', 'Dec 1, 2026', 'Flat-rate tasks in hourly projects: every task is read from Paymo, billing on a task (by task name in the invoice line) comes off that task, and other billing on the project comes off its flat tasks. Projects show a Tasks list. Project names open the project in Paymo.'],
     ['1.18', 'Dec 1, 2026', 'Overview: "Still to bill this month" lists every project with a bill planned this month that isn\'t billed yet, with the amount left and the planned date.'],
@@ -1254,7 +1255,7 @@ var App = (function () {
   // ---------- what the website reads ----------
   function dashboard() {
     var hit = cache_().get('dash');
-    if (hit) { try { var o = JSON.parse(hit); o.sync = syncInfo_(); return o; } catch (e) {} }
+    if (hit) { try { var o = JSON.parse(hit); o.sync = syncInfo_(); o.paymoLink = settings_().link; o.version = VERSION; return o; } catch (e) {} }
     var s = settings_(), today = today_(), months = monthList_(today.slice(0, 7), s.months);
     var plans = readPlans_(), todayMs = Date.parse(today + 'T00:00:00Z');
     var projects = read_('Projects').rows.map(projView_).map(function (p) {
