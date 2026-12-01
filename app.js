@@ -20,9 +20,10 @@ var App = (function () {
   var METHODS = ['once', 'monthly', 'milestones', 'hold', 'bills'];
   var EVERY = [0, 1, 2, 3, 4, 6, 12];
   // Bump VERSION (and PAGE_VERSION in index.html) with every update, newest first in UPDATES.
-  var VERSION = '1.8';
+  var VERSION = '1.9';
   var RULES = 6;          // bump when the unbilled math changes, so old numbers get re-synced right away
   var UPDATES = [
+    ['1.9', 'Dec 1, 2026', 'Adding a bill starts from what isn\'t planned yet (unbilled minus the bills already there), and the plan shows planned vs not planned yet.'],
     ['1.8', 'Dec 1, 2026', 'An open page now notices a new version on its own and shows a yellow "reload" note, instead of only when it was first opened.'],
     ['1.7', 'Dec 1, 2026', 'Each project\'s plan is now a list of bills you add to one at a time: a set amount, a percent, or everything left, once or repeating (monthly, every few months) until it\'s all billed or for a number of bills. On hold is a switch.'],
     ['1.6', 'Dec 1, 2026', 'Fix: an invoice line is only matched by name to a project that already existed then (created no more than a month after the invoice), so old bills for an earlier project with the same name no longer come off a new project.'],

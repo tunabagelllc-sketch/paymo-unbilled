@@ -108,6 +108,7 @@ const tab = (p, v) => $(p, `[data-view="${v}"]`);
   const d20 = new Date(F.nyToday() + 'T12:00:00Z'); d20.setUTCDate(d20.getUTCDate() + 20);
   await click(p, '#b-badd');
   ok($(p, '#fb-date') && $(p, '#fb-value'), 'add-a-bill form shows');
+  ok($(p, '#fb-value').value === '1690' && /Not planned yet: \$1,690\.00/.test(text(p)), 'new bill starts with what is not planned yet');
   await click(p, '#fb-save');
   ok(/pick a date/.test(text(p)), 'missing date error');
   $(p, '#fb-date').value = iso(d20);
@@ -131,6 +132,7 @@ const tab = (p, v) => $(p, `[data-view="${v}"]`);
   ok(/Monthly from/.test(text(p)) && /until it's all billed/.test(text(p)) && $(p, '.sched').children.length === 5, 'repeats until $5,000 is covered (5 bills)');
   // add another without editing the first
   await click(p, '#b-badd');
+  ok($(p, '#fb-value').value === '0' || /Not planned yet: \$0\.00/.test(text(p)), 'nothing left to plan once the monthly bill covers it');
   $(p, '#fb-date').value = F.nyToday();
   $(p, '#fb-value').value = '1000';
   $(p, '#fb-label').value = 'Deposit';

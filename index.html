@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#1f4e79">
-<meta name="pu-version" content="1.8">
+<meta name="pu-version" content="1.9">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Unbilled">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http:%2F%2Fwww.w3.org%2F2000%2Fsvg%22 viewBox=%220 0 24 24%22%3E%3Crect width=%2224%22 height=%2224%22 rx=%225%22 fill=%22%231f4e79%22%2F%3E%3Cpath d=%22M12.8 5v1.6c1.6.3 2.7 1.3 2.9 2.8h-2c-.1-.7-.8-1.2-1.9-1.2-1.2 0-1.8.5-1.8 1.1 0 .7.6 1 2.2 1.4 2.3.5 3.7 1.3 3.7 3.2 0 1.6-1.2 2.7-3.1 3V19h-1.6v-1.6c-1.9-.3-3.2-1.4-3.3-3.1h2c.1.8.9 1.4 2.1 1.4 1.3 0 2-.5 2-1.2s-.6-1.1-2.3-1.5c-2.1-.5-3.6-1.2-3.6-3.1 0-1.5 1.2-2.6 3-2.9V5z%22 fill=%22%23fff%22%2F%3E%3C%2Fsvg%3E">
@@ -128,6 +128,7 @@ details summary{cursor:pointer;font-weight:800;padding:6px 0}
 .loglist .when{font-size:13px;color:var(--mute);white-space:nowrap}
 .bills{list-style:none;padding:0;margin:0 0 12px}.bills li{display:flex;gap:10px;flex-wrap:wrap;align-items:center;border-top:1px solid var(--line);padding:10px 0}
 .bills li:first-child{border-top:0}.bills .grow{flex:1 1 200px}.bills .ctrls button{min-height:38px;padding:6px 12px;font-size:14px}
+.amb-t{color:var(--amb)}
 .bform{border:1px solid var(--line);border-radius:12px;padding:12px;margin:4px 0 12px;background:var(--bg)}
 .more{margin-top:12px}
 .mrow{border-top:1px solid var(--line);padding:4px 0}.mrow:first-of-type{border-top:0}
@@ -185,7 +186,7 @@ window.addEventListener('unhandledrejection', function (ev) { window.onerror('Un
 {
 // If this page is ever hosted outside Google (e.g. GitHub Pages), put the web app /exec link here.
 const API = '';
-const PAGE_VERSION = '1.8';   // keep in step with VERSION in app.js
+const PAGE_VERSION = '1.9';   // keep in step with VERSION in app.js
 const KEY = 'pu_token';
 const S = { token: get(KEY), me: null, view: 'overview', data: {}, busy: false,
   login: { step: 'email', email: get('pu_email') || '', name: '' },
@@ -635,10 +636,15 @@ function projectView(){
     ${p.other.length ? `<div class="card"><h2>Flat rate and expenses</h2><table><thead><tr><th>Item</th><th>Date</th><th class="n">Amount</th></tr></thead><tbody>${p.other.map(o => `<tr><td>${esc(o.name)}<div class="small mute">${esc(o.kind)}</div></td><td>${esc(dshort(o.date))}</td><td class="n">${money(o.amount, 1)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
 }
 const EVERY_OPTS = [[0, "Doesn't repeat"], [1, 'Every month'], [2, 'Every 2 months'], [3, 'Every 3 months'], [6, 'Every 6 months'], [12, 'Every year']];
+function leftToPlan(p, skipBill){
+  const planned = (p.items || []).filter(it => !skipBill || it.bill !== skipBill).reduce((a, it) => a + it.amount, 0);
+  return Math.max(0, Math.round((p.unbilled - planned) * 100) / 100);
+}
 function billForm(f, p){
-  const rep = +f.every > 0;
+  const rep = +f.every > 0, left = leftToPlan(p, f.id);
   const kinds = [['amount', 'A set amount'], ['pct', 'A percent of the unbilled']].concat(rep ? [] : [['rest', 'Everything left']]);
   return `<div class="bform"><h3 style="margin-top:0">${f.idx < 0 ? 'Add a bill' : 'Edit bill'}</h3>
+    <p class="small" style="margin:-4px 0 4px">Not planned yet: <b>${money(left, 1)}</b>${left !== p.unbilled ? ` <span class="mute">(${money(p.unbilled, 1)} unbilled minus ${money(p.unbilled - left, 1)} in ${f.idx < 0 ? 'the' : 'the other'} bills)</span>` : ''}</p>
     <div class="row">
       <div><label for="fb-date">${rep ? 'First bill' : 'Bill date'}</label><input type="date" id="fb-date" value="${esc(f.date)}"></div>
       <div><label for="fb-every">Repeats</label><select id="fb-every">${EVERY_OPTS.map(o => `<option value="${o[0]}" ${+f.every === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></div></div>
@@ -649,7 +655,7 @@ function billForm(f, p){
       <div><label for="fb-until">Until</label><select id="fb-until"><option value="done" ${f.until !== 'count' ? 'selected' : ''}>It's all billed</option><option value="count" ${f.until === 'count' ? 'selected' : ''}>A number of bills</option></select></div>
       ${f.until === 'count' ? `<div><label for="fb-count">Number of bills</label><input id="fb-count" inputmode="numeric" value="${esc(f.count)}"></div>` : ''}</div>` : ''}
     <label for="fb-label">Label <span class="mute small">(optional)</span></label><input id="fb-label" value="${esc(f.label)}" placeholder="e.g. Deposit, Final, Phase 2">
-    <p class="small mute">${f.kind === 'pct' ? `Percent of what's unbilled now (${money(p.unbilled, 1)}).` : f.kind === 'rest' ? `Whatever is still unbilled after the earlier bills (now ${money(p.unbilled, 1)} in total).` : rep && f.until !== 'count' ? `Repeats until the ${money(p.unbilled, 1)} unbilled is covered. The last bill is whatever is left.` : ''}</p>
+    <p class="small mute">${f.kind === 'pct' ? `Percent of everything unbilled (${money(p.unbilled, 1)}).` : f.kind === 'rest' ? `Whatever the earlier bills don't cover.` : rep && f.until !== 'count' ? `Repeats until the unbilled is covered, after any earlier bills. The last bill is whatever is left.` : ''}</p>
     <div class="row"><button class="primary" id="fb-save">${f.idx < 0 ? 'Add bill' : 'Save bill'}</button><button id="fb-cancel">Cancel</button></div></div>`;
 }
 function planEditor(D, p){
@@ -660,6 +666,7 @@ function planEditor(D, p){
       <div class="ctrls">${conf ? `<button class="danger" data-bdel2="${i}">Yes, delete</button><button data-cancel="1">Keep</button>` : `<button data-bedit="${i}">Edit</button><button class="danger" data-bdel="${i}" aria-label="Delete bill">Delete</button>`}</div></li>`;
   }).join('');
   return `${hold ? `<div class="msg warn">On hold${pl.date ? ', look at it again ' + dlong(pl.date) : ''}. The bills below are kept but left out of the forecast.</div>` : ''}
+    ${bills.length && !hold ? `<p class="small" style="margin:0 0 6px">Planned <b>${money(p.unbilled - leftToPlan(p), 1)}</b> · not planned yet <b class="${leftToPlan(p) > 0 ? 'amb-t' : ''}">${money(leftToPlan(p), 1)}</b></p>` : ''}
     ${bills.length ? `<ul class="bills">${list}</ul>` : `<p class="mute small" style="margin-top:0">No bills planned yet. The unbilled amount shows as "Not planned".</p>`}
     ${D.form ? billForm(D.form, p) : `<button class="primary" id="b-badd">+ Add a bill</button>`}
     <details class="more" ${hold || D.notes ? 'open' : ''}><summary>On hold and notes</summary>
@@ -731,7 +738,7 @@ function bindProject(){
       call('dashboard').then(d => { S.data.dash = d; }).catch(() => {});
     });
   }
-  const add = $('#b-badd'); if (add) add.onclick = () => { readDraft(); S.draft.form = { idx: -1, date: '', kind: 'amount', value: '', every: 0, until: 'done', count: '', label: '' }; render(); const d = $('#fb-date'); if (d) d.focus(); };
+  const add = $('#b-badd'); if (add) add.onclick = () => { readDraft(); const lft = leftToPlan(S.proj); S.draft.form = { idx: -1, date: '', kind: 'amount', value: lft ? String(lft) : '', every: 0, until: 'done', count: '', label: '' }; render(); const d = $('#fb-date'); if (d) d.focus(); };
   $$('[data-bedit]').forEach(x => x.onclick = () => {
     readDraft();
     const i = +x.dataset.bedit, bl = bills()[i];
