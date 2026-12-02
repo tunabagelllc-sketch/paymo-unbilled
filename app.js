@@ -20,9 +20,10 @@ var App = (function () {
   var METHODS = ['once', 'monthly', 'milestones', 'hold', 'bills'];
   var EVERY = [0, 1, 2, 3, 4, 6, 12];
   // Bump VERSION (and PAGE_VERSION in index.html) with every update, newest first in UPDATES.
-  var VERSION = '1.21';
+  var VERSION = '1.22';
   var RULES = 9;          // bump when the unbilled math changes, so old numbers get re-synced right away
   var UPDATES = [
+    ['1.22', 'Dec 2, 2026', 'Fix: this month in the forecast is what\'s still to bill (this month\'s target minus what\'s already billed on each project), so bills already invoiced aren\'t counted again. Expected bills already covered by this month\'s invoices are marked billed.'],
     ['1.21', 'Dec 1, 2026', 'Fix: the Paymo link updates right away instead of after a few minutes.'],
     ['1.20', 'Dec 1, 2026', 'Fix: project links now open the project in Paymo.'],
     ['1.19', 'Dec 1, 2026', 'Flat-rate tasks in hourly projects: every task is read from Paymo, billing on a task (by task name in the invoice line) comes off that task, and other billing on the project comes off its flat tasks. Projects show a Tasks list. Project names open the project in Paymo.'],
@@ -1252,15 +1253,39 @@ var App = (function () {
   }
   function setLineMatch(a, me) { return setLineMatches({ matches: [{ itemId: a.itemId, projectId: a.projectId }] }, me); }
 
+  /** This month, per project: the locked target and what's been billed (invoice lines, no expenses). */
+  function monthProgress_(cur) {
+    var target = {}, billed = {};
+    read_('Targets').rows.forEach(function (r) { if (mstr_(r.Month) === cur) target[String(r['Project ID'])] = (target[String(r['Project ID'])] || 0) + n_(r.Amount); });
+    read_('Invoice lines').rows.forEach(function (r) {
+      if (mstr_(r.Month || r.Date) !== cur || bool_(r.Expense) || r['Project ID'] === '') return;
+      billed[String(r['Project ID'])] = (billed[String(r['Project ID'])] || 0) + n_(r.Amount);
+    });
+    return { target: target, billed: billed };
+  }
+  /** This month's forecast for a project = what's still to bill: target (or plan) minus billed this month, at most what's unbilled. */
+  function stillThisMonth_(p, prog) {
+    var planned = p.byMonth[0] || 0, t = prog.target[p.id], b = prog.billed[p.id] || 0;
+    var base = t !== undefined ? Math.max(t, 0) : planned + b;     // without a locked target, the plan now plus what it already billed
+    var left = money_(Math.max(0, Math.min(base - b, p.unbilled - p.overdue)));
+    if (!planned && t === undefined) left = 0;
+    p.planned = money_(p.planned - planned + left);
+    p.byMonth[0] = left;
+    if (p.plan && p.plan.method !== 'hold') p.notPlanned = money_(Math.max(0, p.unbilled - p.overdue - p.planned - p.later));
+    return p;
+  }
+
   // ---------- what the website reads ----------
   function dashboard() {
     var hit = cache_().get('dash');
     if (hit) { try { var o = JSON.parse(hit); o.sync = syncInfo_(); o.paymoLink = settings_().link; o.version = VERSION; return o; } catch (e) {} }
     var s = settings_(), today = today_(), months = monthList_(today.slice(0, 7), s.months);
     var plans = readPlans_(), todayMs = Date.parse(today + 'T00:00:00Z');
+    var prog = monthProgress_(months[0]);
     var projects = read_('Projects').rows.map(projView_).map(function (p) {
       var plan = plans[p.id] || null;
       forecastProject_(p, plan, months, today);
+      if (plan && plan.method !== 'hold') stillThisMonth_(p, prog);
       p.plan = plan;
       p.ageDays = p.oldest && p.unbilled > 0 ? Math.round((todayMs - Date.parse(p.oldest + 'T00:00:00Z')) / DAY) : null;
       p.old = p.ageDays !== null && p.ageDays > s.oldDays;
@@ -1320,9 +1345,17 @@ var App = (function () {
     p.version = VERSION;
     p.paymoLink = s.link;
     p.months = months;
+    var prog = monthProgress_(months[0]), paid = prog.billed[id] || 0;
+    p.billedThisMonth = money_(paid);
     p.items = planItems_(plan, p.unbilled, months[months.length - 1], months[0]).map(function (it) {
-      return { date: it.date, amount: money_(it.amount), label: it.label || '', bill: it.bill, key: it.key || '', repeat: !!it.repeat, changed: !!it.changed };
+      var o = { date: it.date, amount: money_(it.amount), label: it.label || '', bill: it.bill, key: it.key || '', repeat: !!it.repeat, changed: !!it.changed };
+      if (it.date.slice(0, 7) === months[0] && paid > 0.005) {     // this month's invoices cover the earliest bills first
+        var cover = Math.min(paid, o.amount); paid -= cover;
+        o.billed = money_(cover);
+      }
+      return o;
     });
+    if (plan && plan.method !== 'hold') stillThisMonth_(p, prog);
     p.timeRows = read_('Unbilled time').rows.filter(function (x) { return String(x['Project ID']) === id; }).map(function (x) {
       return { task: String(x.Task || ''), user: String(x.User || ''), month: mstr_(x.Month), hours: n_(x.Hours), rate: n_(x.Rate), amount: n_(x.Amount) };
     });

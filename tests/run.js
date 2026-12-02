@@ -263,6 +263,14 @@ let wa = api('project', { token: T, id: '110' }).data;
 eq(wa.tasks.map(t => [t.name, t.price, t.billed, t.left]), [['Alexandria, VA', 2000, 500, 1500], ['Park Hill, Denver', 2000, 1000, 1000]],
    'each flat task: price (even when set as the task rate), billed on it, and other project billing off the oldest task');
 eq(wa.unbilled, 2500, 'project unbilled = what is left on its flat tasks');
+// a set-amount bill this month that's already invoiced isn't counted again
+r = api('savePlan', { token: T, projectId: '110', plan: { method: 'bills', bills: [{ date: CUR + '-01', kind: 'amount', value: 1500 }, { date: CUR + '-20', kind: 'amount', value: 1000 }] } });
+eq(r.data.items.map(i => [i.amount, i.billed || 0]), [[1500, 1500], [1000, 0]], 'first bill covered by this month\'s invoices, second still to bill');
+eq(r.data.byMonth[0], 1000, 'this month in the forecast = $2,500 target - $1,500 billed');
+d = api('dashboard', { token: T }).data;
+eq(d.projects.find(p => p.id === '110').byMonth[0], 1000, 'same on the dashboard');
+const cm2 = d.billed.find(m => m.month === CUR), w = cm2.clients.find(c => c.name === 'Ware Co');
+eq([w.target, w.billed], [2500, 1500], 'billed vs target agrees: $1,000 left');
 eq(wa.lines.map(l => l.by).sort(), ['Only open project', 'Task name'], 'lines tied to the project (one by task name)');
 eq(api('dashboard', { token: T }).data.paymoLink, 'https://app.paymoapp.com/#/Paymo.Projects/{id}/overview', 'Paymo link template sent to the page');
 r = api('saveSettings', { token: T, months: 12, oldDays: 60, every: 1, link: 'nope' });

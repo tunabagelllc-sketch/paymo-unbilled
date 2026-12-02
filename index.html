@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#1f4e79">
-<meta name="pu-version" content="1.21">
+<meta name="pu-version" content="1.22">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Unbilled">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http:%2F%2Fwww.w3.org%2F2000%2Fsvg%22 viewBox=%220 0 24 24%22%3E%3Crect width=%2224%22 height=%2224%22 rx=%225%22 fill=%22%231f4e79%22%2F%3E%3Cpath d=%22M12.8 5v1.6c1.6.3 2.7 1.3 2.9 2.8h-2c-.1-.7-.8-1.2-1.9-1.2-1.2 0-1.8.5-1.8 1.1 0 .7.6 1 2.2 1.4 2.3.5 3.7 1.3 3.7 3.2 0 1.6-1.2 2.7-3.1 3V19h-1.6v-1.6c-1.9-.3-3.2-1.4-3.3-3.1h2c.1.8.9 1.4 2.1 1.4 1.3 0 2-.5 2-1.2s-.6-1.1-2.3-1.5c-2.1-.5-3.6-1.2-3.6-3.1 0-1.5 1.2-2.6 3-2.9V5z%22 fill=%22%23fff%22%2F%3E%3C%2Fsvg%3E">
@@ -219,7 +219,7 @@ window.addEventListener('unhandledrejection', function (ev) { window.onerror('Un
 {
 // If this page is ever hosted outside Google (e.g. GitHub Pages), put the web app /exec link here.
 const API = '';
-const PAGE_VERSION = '1.21';   // keep in step with VERSION in app.js
+const PAGE_VERSION = '1.22';   // keep in step with VERSION in app.js
 const KEY = 'pu_token';
 const S = { token: get(KEY), me: null, view: 'overview', data: {}, busy: false,
   login: { step: 'email', email: get('pu_email') || '', name: '' },
@@ -655,7 +655,7 @@ function forecastView(){
   const tot = `<tr class="tot"><td>Total</td>${cell(total('overdue'), 'over')}${d.months.map((m, i) => cell(total(null, i))).join('')}${cell(total('later'))}${cell(total('notPlanned'))}${cell(total('hold'))}</tr>`;
   return `${syncLine(d)}<div class="card"><div class="row" style="align-items:center;margin-bottom:6px"><h2 style="margin:0">Billing forecast</h2>
       <div class="chips" style="padding:0;flex:0 0 auto"><button data-by="client" class="${by==='client'?'on':''}">By client</button><button data-by="project" class="${by==='project'?'on':''}">By project</button></div></div>
-    <p class="small mute" style="margin-top:0">From the billing plan on each project. Missed is planned billing from an earlier month that still shows unbilled in Paymo. Give it a new date on the project.</p>
+    <p class="small mute" style="margin-top:0">From the billing plan on each project. This month shows what's still to bill (planned minus already billed). Missed is planned billing from an earlier month that still shows unbilled in Paymo. Give it a new date on the project.</p>
     <div class="scroll"><table class="fc"><thead>${head}</thead><tbody>${body || `<tr><td colspan="${d.months.length + 5}" class="empty">Nothing unbilled.</td></tr>`}${rows.length ? tot : ''}</tbody></table></div></div>${billedCard(d)}`;
 }
 const STATUS = { hit: ['Hit', 'b-grn'], missed: ['Missed', 'b-red'], current: ['This month', 'b-blu'], future: ['Planned', 'b-gry'], none: ['No target', 'b-gry'] };
@@ -750,7 +750,7 @@ function projectView(){
           <div><label for="oc-a">Amount</label><input id="oc-a" inputmode="decimal" value="${esc(D.occ.a)}"></div></div>
           <div class="row" style="margin-top:8px"><button class="primary" id="oc-save">Save</button><button id="oc-cancel">Cancel</button>${it.repeat ? `<button class="link" data-series="${i}">Change the whole repeating bill</button>` : ''}</div></li>`;
       const conf = S.confirm === 'idel:' + i;
-      return `<li><span class="grow">${dlong(it.date)}${it.label ? ' · ' + esc(it.label) : ''}${missed ? ' <span class="badge b-red">missed</span>' : ''}${it.changed ? ' <span class="badge b-gry">changed</span>' : ''}${it.repeat ? ' <span class="small mute">repeats</span>' : ''}</span><b>${money(it.amount, 1)}</b>
+      return `<li><span class="grow">${dlong(it.date)}${it.label ? ' · ' + esc(it.label) : ''}${missed ? ' <span class="badge b-red">missed</span>' : ''}${it.changed ? ' <span class="badge b-gry">changed</span>' : ''}${it.billed ? (it.billed >= it.amount - 0.005 ? ' <span class="badge b-grn">billed</span>' : ` <span class="badge b-grn">${money(it.billed)} billed</span>`) : ''}${it.repeat ? ' <span class="small mute">repeats</span>' : ''}</span><b>${money(it.amount, 1)}</b>
         <span class="ctrls">${conf ? (it.repeat ? `<button class="danger" data-iskip="${i}">Skip this one</button><button class="danger" data-iall="${i}">Delete all repeats</button><button data-cancel="1">Keep</button>` : `<button class="danger" data-iall="${i}">Yes, delete</button><button data-cancel="1">Keep</button>`)
           : `<button data-ie="${i}">Edit</button><button class="danger" data-idel="${i}">Delete</button>`}</span></li>`; }).join('')}</ul>
       ${p.notPlanned > 0 ? `<div class="msg warn">${money(p.notPlanned, 1)} of the unbilled isn't covered by these bills yet.</div>` : ''}</div>` : ''}
