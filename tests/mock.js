@@ -4,6 +4,7 @@ const ROOT = process.argv[2] || require('path').join(__dirname, '..');
 
 function asSheets(v) {
   if (typeof v !== 'string') return v;
+  if (v[0] === "'") return v.slice(1);
   if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return new Date(v + 'T05:00:00Z');
   if (/^\d{4}-\d{2}$/.test(v)) return new Date(v + '-01T05:00:00Z');
   return v;

@@ -20,9 +20,10 @@ var App = (function () {
   var METHODS = ['once', 'monthly', 'milestones', 'hold', 'bills'];
   var EVERY = [0, 1, 2, 3, 4, 6, 12];
   // Bump VERSION (and PAGE_VERSION in index.html) with every update, newest first in UPDATES.
-  var VERSION = '1.22';
+  var VERSION = '1.23';
   var RULES = 9;          // bump when the unbilled math changes, so old numbers get re-synced right away
   var UPDATES = [
+    ['1.23', 'Dec 2, 2026', 'Billed vs target: billed now fills the gray planned box for each month, with a monthly goal line ($90,000 by default, each month can have its own goal under Edit goals).'],
     ['1.22', 'Dec 2, 2026', 'Fix: this month in the forecast is what\'s still to bill (this month\'s target minus what\'s already billed on each project), so bills already invoiced aren\'t counted again. Expected bills already covered by this month\'s invoices are marked billed.'],
     ['1.21', 'Dec 1, 2026', 'Fix: the Paymo link updates right away instead of after a few minutes.'],
     ['1.20', 'Dec 1, 2026', 'Fix: project links now open the project in Paymo.'],
@@ -60,6 +61,7 @@ var App = (function () {
     'Invoices': ['Paymo ID', 'Number', 'Client ID', 'Client', 'Date', 'Month', 'Status', 'Billed', 'Total'],
     'Invoice lines': ['Item ID', 'Invoice ID', 'Number', 'Date', 'Month', 'Client ID', 'Client', 'Item', 'Amount', 'Project ID', 'Project', 'Task ID', 'Matched by', 'Expense'],
     'Line matches': ['Item ID', 'Project ID', 'Set by', 'Set at'],
+    'Goals': ['Month', 'Goal', 'Set by', 'Set at'],
     'Targets': ['Month', 'Project ID', 'Project', 'Client ID', 'Client', 'Amount', 'Updated'],
     'Projections': ['Project ID', 'Project', 'Method', 'Date', 'Every (months)', 'Count', 'Amount', 'Milestones',
                     'Notes', 'Updated by', 'Updated at', 'Bills'],
@@ -73,7 +75,8 @@ var App = (function () {
     ['Forecast months', 12, 'How many months ahead the forecast shows (3 to 36).'],
     ['Old after (days)', 60, 'Flag a project when its oldest unbilled work is older than this.'],
     ['Sync every (hours)', 1, 'How often to pull from Paymo: 1, 2, 4, 6, 8 or 12.'],
-    ['Paymo project link', 'https://app.paymoapp.com/#/Paymo.Projects/{id}/overview', 'Opens a project in Paymo. {id} is replaced by the project number.']
+    ['Paymo project link', 'https://app.paymoapp.com/#/Paymo.Projects/{id}/overview', 'Opens a project in Paymo. {id} is replaced by the project number.'],
+    ['Monthly goal', 90000, 'Billing goal for each month, unless a month has its own goal.']
   ];
 
   // ---------- sheet helpers ----------
@@ -834,6 +837,7 @@ var App = (function () {
     return { months: Math.min(36, Math.max(3, Number(map['Forecast months']) || 12)),
              oldDays: Number(map['Old after (days)']) || 60,
              every: [1, 2, 4, 6, 8, 12].indexOf(every) >= 0 ? every : 1,
+             goal: map['Monthly goal'] === undefined || map['Monthly goal'] === '' ? 90000 : n_(map['Monthly goal']),
              link: /^https:\/\/[^\s]+\{id\}/.test(link) ? link : SETTINGS[3][1] };
   }
   function syncInfo_() {
@@ -845,7 +849,7 @@ var App = (function () {
   }
   function getSettings() {
     var s = settings_(), p = props_(), k = p.getProperty('PAYMO_KEY') || '';
-    return { months: s.months, oldDays: s.oldDays, every: s.every, link: s.link, key: k ? '••••' + k.slice(-4) : '', version: VERSION, updates: UPDATES,
+    return { months: s.months, oldDays: s.oldDays, every: s.every, link: s.link, goal: s.goal, key: k ? '••••' + k.slice(-4) : '', version: VERSION, updates: UPDATES,
              sync: syncInfo_(), siteUrl: appUrl_(),
              errors: read_('Log').rows.slice(-20).reverse().map(function (r) { return { time: fmt_(r.Time), msg: String(r.Message || '') }; }) };
   }
@@ -856,6 +860,12 @@ var App = (function () {
       if (isNaN(n) || n < v[k][1] || n > v[k][2]) throw new Error(k + ' must be between ' + v[k][1] + ' and ' + v[k][2] + '.');
     });
     if ([1, 2, 4, 6, 8, 12].indexOf(Number(a.every)) < 0) throw new Error('Sync every (hours) must be 1, 2, 4, 6, 8 or 12.');
+    if (a.goal !== undefined) {
+      var gv = Number(String(a.goal).replace(/[$,\s]/g, ''));
+      if (isNaN(gv) || gv < 0) throw new Error('Type the monthly goal as a number.');
+      var st = read_('Settings'), gr = st.rows.filter(function (r) { return r.Setting === 'Monthly goal'; })[0];
+      if (gr) { gr.Value = money_(gv); write_(st, gr); } else append_('Settings', { 'Setting': 'Monthly goal', 'Value': money_(gv), 'What it means': SETTINGS[4][2] });
+    }
     var link = a.link === undefined ? null : String(a.link).trim();
     if (link !== null && !/^https:\/\/[^\s]+\{id\}/.test(link)) throw new Error('The Paymo link must start with https:// and contain {id}.');
     var t = read_('Settings'), hadLink = false;
@@ -883,6 +893,21 @@ var App = (function () {
     if (Date.now() - last < 60000) return { fresh: true };
     var s = syncPaymo(true);
     return { stats: s };
+  }
+  /** A month's own goal ('' goes back to the default). */
+  function saveGoal(a, me) {
+    var m = String(a.month || '');
+    if (!/^\d{4}-\d{2}$/.test(m)) throw new Error('Pick a month.');
+    var g = String(a.goal == null ? '' : a.goal).replace(/[$,\s]/g, '');
+    if (g !== '' && (isNaN(Number(g)) || Number(g) < 0 || Number(g) > 1e10)) throw new Error('Type the goal as a number.');
+    withLock_(function () {
+      var t = read_('Goals'), row = t.rows.filter(function (r) { return mstr_(r.Month) === m; })[0];
+      if (g === '') { if (row) deleteRows_(t, [row]); return; }
+      var o = { 'Month': "'" + m, 'Goal': money_(Number(g)), 'Set by': norm_(me.Email), 'Set at': new Date() };
+      if (row) { o._row = row._row; write_(t, o); } else append_('Goals', o);
+    });
+    cache_().remove('dash');
+    return dashboard();
   }
   function syncNow() {
     var s = syncPaymo(true);
@@ -1178,8 +1203,12 @@ var App = (function () {
       var amt = n_(r.Billed), c = cl_(m, String(r['Client ID']), String(r.Client || ''));
       m.billed += amt; c.billed += amt;
     });
+    var goals = {}, dgoal = settings_().goal;
+    read_('Goals').rows.forEach(function (r) { var mm = mstr_(r.Month); if (mm && r.Goal !== '') goals[mm] = n_(r.Goal); });
     return Object.keys(M).sort().map(function (k) {
       var m = M[k];
+      m.goal = goals[k] !== undefined ? goals[k] : dgoal;
+      m.goalCustom = goals[k] !== undefined;
       m.target = money_(m.target); m.billed = money_(m.billed);
       m.status = k === cur ? 'current' : k > cur ? 'future' : !m.target ? 'none' : m.billed >= m.target ? 'hit' : 'missed';
       m.clients = Object.keys(m.clients).map(function (id) {
@@ -1328,7 +1357,7 @@ var App = (function () {
       .sort(function (a, b) { return b.unbilled - a.unbilled || a.name.localeCompare(b.name); });
     var out = { version: VERSION, months: months, today: today, totals: fix(tot), clients: clients,
                 projects: projects.sort(function (a, b) { return b.unbilled - a.unbilled || a.name.localeCompare(b.name); }),
-                sync: syncInfo_(), oldDays: s.oldDays, paymoLink: s.link, billed: billedSummary_(today, months, projects),
+                sync: syncInfo_(), oldDays: s.oldDays, paymoLink: s.link, goal: s.goal, billed: billedSummary_(today, months, projects),
                 needNewDate: projects.filter(function (p) { return p.overdue > 0; }).length, unmatched: unmatched_(today) };
     try { var j = JSON.stringify(out); if (j.length < 90000) cache_().put('dash', j, 300); } catch (e) {}
     return out;
@@ -1429,7 +1458,7 @@ var App = (function () {
   var PUBLIC = { requestPin: requestPin, verifyPin: verifyPin, clientError: clientError };
   var USER = { refresh: refresh, whoami: whoami, version: version, setLineMatch: setLineMatch, setLineMatches: setLineMatches, logout: logout, dashboard: dashboard, project: project, savePlan: savePlan };
   var ADMIN = { listUsers: listUsers, addUser: addUser, setUser: setUser, removeUser: removeUser, signOutUser: signOutUser,
-                listLoginLog: listLoginLog, getSettings: getSettings, saveSettings: saveSettings, saveKey: saveKey, syncNow: syncNow };
+                listLoginLog: listLoginLog, saveGoal: saveGoal, getSettings: getSettings, saveSettings: saveSettings, saveKey: saveKey, syncNow: syncNow };
 
   function api(action, args) {
     args = args || {};

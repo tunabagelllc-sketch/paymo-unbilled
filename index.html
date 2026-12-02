@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#1f4e79">
-<meta name="pu-version" content="1.22">
+<meta name="pu-version" content="1.23">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Unbilled">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http:%2F%2Fwww.w3.org%2F2000%2Fsvg%22 viewBox=%220 0 24 24%22%3E%3Crect width=%2224%22 height=%2224%22 rx=%225%22 fill=%22%231f4e79%22%2F%3E%3Cpath d=%22M12.8 5v1.6c1.6.3 2.7 1.3 2.9 2.8h-2c-.1-.7-.8-1.2-1.9-1.2-1.2 0-1.8.5-1.8 1.1 0 .7.6 1 2.2 1.4 2.3.5 3.7 1.3 3.7 3.2 0 1.6-1.2 2.7-3.1 3V19h-1.6v-1.6c-1.9-.3-3.2-1.4-3.3-3.1h2c.1.8.9 1.4 2.1 1.4 1.3 0 2-.5 2-1.2s-.6-1.1-2.3-1.5c-2.1-.5-3.6-1.2-3.6-3.1 0-1.5 1.2-2.6 3-2.9V5z%22 fill=%22%23fff%22%2F%3E%3C%2Fsvg%3E">
@@ -162,6 +162,13 @@ details summary{cursor:pointer;font-weight:800;padding:6px 0}
 .fill.grn-bg{background:var(--grn)}
 .pm{display:inline-flex;align-items:center;justify-content:center;color:var(--brand);padding:2px 4px;margin-left:2px;border-radius:6px;cursor:pointer;vertical-align:middle}
 .pm:hover,.pm:focus-visible{background:var(--brand2)}
+.chart .box{fill:var(--gry);stroke:var(--line);stroke-width:1.5}.chart .box.fut{fill:none;stroke:var(--mute);stroke-dasharray:4 3}
+.sw.box{background:var(--gry);border:1.5px solid var(--line)}
+.chart .goal{stroke:var(--amb);stroke-width:2.5;stroke-dasharray:6 4}.chart .gl{font:700 12px Manrope,sans-serif;fill:var(--amb)}
+.sw.gl{height:0;border-top:2.5px dashed var(--amb);border-radius:0;background:none}
+.goalbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between;background:var(--ambbg);border-radius:10px;padding:8px 12px;margin:8px 0;font-size:14px}
+.goalbar button{min-height:36px;padding:4px 12px;font-size:14px}
+.goaled{border:1px solid var(--line);border-radius:12px;padding:12px;margin:10px 0;background:var(--bg)}.goaled .gin{min-height:38px;padding:6px 10px;font-size:15px}
 .bform{border:1px solid var(--line);border-radius:12px;padding:12px;margin:4px 0 12px;background:var(--bg)}
 .more{margin-top:12px}
 .mrow{border-top:1px solid var(--line);padding:4px 0}.mrow:first-of-type{border-top:0}
@@ -219,11 +226,11 @@ window.addEventListener('unhandledrejection', function (ev) { window.onerror('Un
 {
 // If this page is ever hosted outside Google (e.g. GitHub Pages), put the web app /exec link here.
 const API = '';
-const PAGE_VERSION = '1.22';   // keep in step with VERSION in app.js
+const PAGE_VERSION = '1.23';   // keep in step with VERSION in app.js
 const KEY = 'pu_token';
 const S = { token: get(KEY), me: null, view: 'overview', data: {}, busy: false,
   login: { step: 'email', email: get('pu_email') || '', name: '' },
-  f: { q: '', show: 'needs', client: '', sort: 'amount' }, fc: { by: 'client' },
+  f: { q: '', show: 'needs', client: '', sort: 'amount' }, fc: { by: 'client', goals: false },
   pid: null, proj: null, draft: null, from: 'projects', confirm: null };
 
 function get(k){ try { return localStorage.getItem(k) || ''; } catch(e){ return ''; } }
@@ -663,19 +670,32 @@ const kfmt = n => n >= 1e6 ? '$' + (n / 1e6).toFixed(n >= 1e7 ? 0 : 1).replace(/
 // A: bars side by side per month (target light, billed solid)
 function chartBars(list){
   const W = 640, H = 230, top = 22, bot = 34, left = 8, n = list.length, gw = (W - left * 2) / n;
-  const max = Math.max(1, ...list.map(m => Math.max(m.target, m.billed)));
+  const max = Math.max(1, ...list.map(m => Math.max(m.target, m.billed, m.goal || 0))) * 1.06;
   const y = v => top + (H - top - bot) * (1 - v / max), bw = Math.min(26, gw * 0.34);
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Billed vs target by month">
     <line x1="0" x2="${W}" y1="${H - bot}" y2="${H - bot}" class="ax"/>
-    ${list.map((m, i) => { const cx = left + gw * i + gw / 2, fut = m.status === 'future', bc = m.status === 'missed' ? 'b-miss' : m.status === 'hit' ? 'b-hit' : 'b-bil';
-      return `<g><title>${mlabel(m.month)}: billed ${money(m.billed)} of ${money(m.target)} target</title>
-        <rect x="${cx - bw - 1}" y="${y(m.target)}" width="${bw}" height="${H - bot - y(m.target)}" class="tgt ${fut ? 'fut' : ''}" rx="3"/>
-        ${fut ? '' : `<rect x="${cx + 1}" y="${y(m.billed)}" width="${bw}" height="${H - bot - y(m.billed)}" class="${bc}" rx="3"/>`}
-        <text x="${cx}" y="${Math.min(y(m.target), fut ? H : y(m.billed)) - 6}" class="vl" text-anchor="middle">${fut ? (m.target ? kfmt(m.target) : '') : (m.target || m.billed ? kfmt(m.billed) + (m.target ? ' / ' + kfmt(m.target) : '') : '')}</text>
+    ${list.map((m, i) => m.goal ? `<line x1="${left + gw * i + 4}" x2="${left + gw * (i + 1) - 4}" y1="${y(m.goal)}" y2="${y(m.goal)}" class="goal"><title>${mlabel(m.month)} goal ${money(m.goal)}</title></line>` : '').join('')}
+    ${list[0] && list[0].goal ? `<text x="${W - 4}" y="${y(list[0].goal) - 5}" class="gl" text-anchor="end">Goal ${kfmt(list[0].goal)}</text>` : ''}
+    ${list.map((m, i) => { const cx = left + gw * i + gw / 2, fut = m.status === 'future', bw2 = Math.min(56, gw * 0.62);
+      const bc = m.status === 'missed' ? 'b-miss' : (m.goal && m.billed >= m.goal) || (m.target && m.billed >= m.target) ? 'b-hit' : 'b-bil';
+      const topV = Math.max(m.target, fut ? 0 : m.billed);
+      return `<g><title>${mlabel(m.month)}: billed ${money(m.billed)} of ${money(m.target)} planned${m.goal ? ', goal ' + money(m.goal) : ''}</title>
+        ${m.target ? `<rect x="${cx - bw2 / 2}" y="${y(m.target)}" width="${bw2}" height="${H - bot - y(m.target)}" class="box ${fut ? 'fut' : ''}" rx="4"/>` : ''}
+        ${!fut && m.billed ? `<rect x="${cx - bw2 / 2 + 3}" y="${y(m.billed) + (m.billed <= m.target ? 3 : 0)}" width="${bw2 - 6}" height="${Math.max(0, H - bot - y(m.billed) - (m.billed <= m.target ? 3 : 0))}" class="${bc}" rx="3"/>` : ''}
+        <text x="${cx}" y="${y(topV) - 6}" class="vl" text-anchor="middle">${fut ? (m.target ? kfmt(m.target) : '') : (m.target || m.billed ? kfmt(m.billed) + (m.target ? ' / ' + kfmt(m.target) : '') : '')}</text>
         <text x="${cx}" y="${H - bot + 16}" class="ml ${m.status === 'current' ? 'cur' : ''}" text-anchor="middle">${MON[+m.month.slice(5) - 1]}</text>
         <text x="${cx}" y="${H - bot + 29}" class="ml yr" text-anchor="middle">${m.month.slice(2, 4) === (S.data.dash.today || '').slice(2, 4) ? '' : "'" + m.month.slice(2, 4)}</text></g>`; }).join('')}
   </svg>
-  <div class="legend"><span><i class="sw tgt"></i>Target</span><span><i class="sw b-bil"></i>Billed</span><span><i class="sw b-hit"></i>Hit</span><span><i class="sw b-miss"></i>Missed</span><span><i class="sw tgt fut"></i>Planned (later months)</span></div>`;
+  <div class="legend"><span><i class="sw box"></i>Planned</span><span><i class="sw b-bil"></i>Billed (fills the box)</span><span><i class="sw b-hit"></i>Hit</span><span><i class="sw b-miss"></i>Missed</span><span><i class="sw gl"></i>Goal</span></div>`;
+}
+function goalEditor(d, list){
+  if (!S.fc.goals) return `<div class="goalbar"><span>Monthly goal <b>${money(d.goal || 90000)}</b> by default${list.some(m => m.goalCustom) ? ', some months changed' : ''}.</span>${S.me.role === 'admin' ? '<button id="b-goals">Edit goals</button>' : ''}</div>`;
+  return `<div class="goaled"><h3 style="margin-top:0">Goals</h3>
+    <div class="row"><div><label for="g-def">Default goal for every month</label><input id="g-def" inputmode="decimal" value="${esc(d.goal || 90000)}"></div><button id="g-defsave">Save default</button></div>
+    <table style="margin-top:10px"><thead><tr><th>Month</th><th>Goal</th><th></th></tr></thead><tbody>${list.map(m => `<tr><td>${mlabel(m.month)}</td>
+      <td><input class="gin" data-gm="${m.month}" inputmode="decimal" value="${m.goalCustom ? esc(m.goal) : ''}" placeholder="${esc(money(d.goal || 90000))} (default)"></td>
+      <td class="n">${m.goalCustom ? `<button class="link" data-greset="${m.month}">Use default</button>` : ''}</td></tr>`).join('')}</tbody></table>
+    <div class="row" style="margin-top:10px"><button class="primary" id="g-save">Save month goals</button><button id="g-close">Done</button></div></div>`;
 }
 function billedCard(d){
   const all = d.billed || [], cur = d.today.slice(0, 7);
@@ -696,9 +716,25 @@ function billedCard(d){
   return `<div class="card"><h2>Billed vs target</h2>
     <p class="small mute" style="margin-top:0">Billed is from your Paymo invoices, drafts included (before tax, without expenses). Target is what the billing plans had for that month, and it's kept even after you move a missed bill to a new date. Later months show what's planned.</p>
     ${chartBars(list)}
+    ${goalEditor(d, list)}
     <h3>By month</h3>${list.map(row).join('')}</div>`;
 }
 function bindForecast(){
+  const bg = $('#b-goals'); if (bg) bg.onclick = () => { S.fc.goals = true; render(); };
+  const gc = $('#g-close'); if (gc) gc.onclick = () => { S.fc.goals = false; render(); };
+  const gd = $('#g-defsave'); if (gd) gd.onclick = () => run(gd, async () => {
+    await call('saveSettings', Object.assign({}, S.data.settings || {}, { goal: $('#g-def').value, months: (S.data.settings || {}).months || 12, oldDays: (S.data.settings || {}).oldDays || 60, every: (S.data.settings || {}).every || 1, link: (S.data.settings || {}).link || undefined }));
+    S.data.dash = await call('dashboard'); flash = { text: 'Default goal saved.', kind: 'ok' }; render();
+  });
+  const gs = $('#g-save'); if (gs) gs.onclick = () => run(gs, async () => {
+    const list = (S.data.dash.billed || []);
+    for (const inp of $$('[data-gm]')) {
+      const m = list.find(x => x.month === inp.dataset.gm), v = inp.value.replace(/[$,\s]/g, '');
+      if ((m && m.goalCustom ? String(m.goal) : '') !== v) S.data.dash = await call('saveGoal', { month: inp.dataset.gm, goal: v });
+    }
+    flash = { text: 'Goals saved.', kind: 'ok' }; render();
+  });
+  $$('[data-greset]').forEach(b => b.onclick = () => run(b, async () => { S.data.dash = await call('saveGoal', { month: b.dataset.greset, goal: '' }); render(); }));
   $$('[data-by]').forEach(b => b.onclick = () => { S.fc.by = b.dataset.by; render(); });
   $$('[data-fpid]').forEach(a => a.onclick = e => { e.preventDefault(); go('project', { pid: a.dataset.fpid, proj: null, draft: null, from: 'forecast' }); });
 }
