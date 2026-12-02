@@ -20,9 +20,10 @@ var App = (function () {
   var METHODS = ['once', 'monthly', 'milestones', 'hold', 'bills'];
   var EVERY = [0, 1, 2, 3, 4, 6, 12];
   // Bump VERSION (and PAGE_VERSION in index.html) with every update, newest first in UPDATES.
-  var VERSION = '1.23';
+  var VERSION = '1.24';
   var RULES = 9;          // bump when the unbilled math changes, so old numbers get re-synced right away
   var UPDATES = [
+    ['1.24', 'Dec 2, 2026', 'Fix: the goal line shows right after an update instead of waiting for saved numbers to expire.'],
     ['1.23', 'Dec 2, 2026', 'Billed vs target: billed now fills the gray planned box for each month, with a monthly goal line ($90,000 by default, each month can have its own goal under Edit goals).'],
     ['1.22', 'Dec 2, 2026', 'Fix: this month in the forecast is what\'s still to bill (this month\'s target minus what\'s already billed on each project), so bills already invoiced aren\'t counted again. Expected bills already covered by this month\'s invoices are marked billed.'],
     ['1.21', 'Dec 1, 2026', 'Fix: the Paymo link updates right away instead of after a few minutes.'],
@@ -816,7 +817,7 @@ var App = (function () {
         p.deleteProperty('SOON_TRIGGER');
       }
       lockTargets_(null, false);
-      cache_().remove('dash');
+      cache_().remove('dash' + VERSION);
       return s;
     } catch (e) {
       var m = String(e && e.message || e);
@@ -874,7 +875,7 @@ var App = (function () {
       if (r.Setting === 'Paymo project link') { hadLink = true; if (link !== null) { r.Value = link; write_(t, r); } }
     });
     if (!hadLink && link !== null) append_('Settings', { 'Setting': 'Paymo project link', 'Value': link, 'What it means': SETTINGS[3][2] });
-    cache_().remove('dash');
+    cache_().remove('dash' + VERSION);
     return getSettings();
   }
   /** Checks the key with Paymo before saving it. */
@@ -906,7 +907,7 @@ var App = (function () {
       var o = { 'Month': "'" + m, 'Goal': money_(Number(g)), 'Set by': norm_(me.Email), 'Set at': new Date() };
       if (row) { o._row = row._row; write_(t, o); } else append_('Goals', o);
     });
-    cache_().remove('dash');
+    cache_().remove('dash' + VERSION);
     return dashboard();
   }
   function syncNow() {
@@ -1045,7 +1046,7 @@ var App = (function () {
       if (row) { o._row = row._row; write_(t, o); } else append_('Projections', o);
     });
     lockTargets_(id);
-    cache_().remove('dash');
+    cache_().remove('dash' + VERSION);
     return project({ id: id });
   }
 
@@ -1277,7 +1278,7 @@ var App = (function () {
       if (drop.length) deleteRows_(t, drop);
     });
     syncSoon_();
-    cache_().remove('dash');
+    cache_().remove('dash' + VERSION);
     return { saved: clean.length };
   }
   function setLineMatch(a, me) { return setLineMatches({ matches: [{ itemId: a.itemId, projectId: a.projectId }] }, me); }
@@ -1306,7 +1307,7 @@ var App = (function () {
 
   // ---------- what the website reads ----------
   function dashboard() {
-    var hit = cache_().get('dash');
+    var hit = cache_().get('dash' + VERSION);
     if (hit) { try { var o = JSON.parse(hit); o.sync = syncInfo_(); o.paymoLink = settings_().link; o.version = VERSION; return o; } catch (e) {} }
     var s = settings_(), today = today_(), months = monthList_(today.slice(0, 7), s.months);
     var plans = readPlans_(), todayMs = Date.parse(today + 'T00:00:00Z');
@@ -1359,7 +1360,7 @@ var App = (function () {
                 projects: projects.sort(function (a, b) { return b.unbilled - a.unbilled || a.name.localeCompare(b.name); }),
                 sync: syncInfo_(), oldDays: s.oldDays, paymoLink: s.link, goal: s.goal, billed: billedSummary_(today, months, projects),
                 needNewDate: projects.filter(function (p) { return p.overdue > 0; }).length, unmatched: unmatched_(today) };
-    try { var j = JSON.stringify(out); if (j.length < 90000) cache_().put('dash', j, 300); } catch (e) {}
+    try { var j = JSON.stringify(out); if (j.length < 90000) cache_().put('dash' + VERSION, j, 300); } catch (e) {}
     return out;
   }
 
